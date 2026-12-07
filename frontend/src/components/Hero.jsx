@@ -11,8 +11,7 @@ import {
 import { Mail, Download, ArrowUpRight, Terminal, User, MapPin } from "lucide-react";
 import { EASE_OUT, trackSpotlight } from "../utils/motion";
 import ContactModal from "./ContactModal";
-
-const CONTACT_EMAIL = "christiansousadev@gmail.com";
+import { resolveContacts } from "../utils/contact";
 const TERMINAL_PROMPT = "christian@srv-prod:~$";
 
 function GithubIcon({ size = 14, className = "" }) {
@@ -91,11 +90,7 @@ const HERO_COPY = {
         "LGPD & ISO 27001",
         "Docker",
       ],
-      socials: [
-        { name: "GitHub", handle: "@christiansousadev", url: "https://github.com/christiansousadev", type: "github" },
-        { name: "LinkedIn", handle: "in/christiansousasilva", url: "https://www.linkedin.com/in/christiansousasilva/", type: "linkedin" },
-        { name: "E-mail", handle: CONTACT_EMAIL, url: `mailto:${CONTACT_EMAIL}`, type: "mail" },
-      ],
+      emailLabel: "E-mail",
     },
     credentialsLabel: "Resumo de qualificações",
     credentials: [
@@ -146,11 +141,7 @@ const HERO_COPY = {
         "LGPD & ISO 27001",
         "Docker",
       ],
-      socials: [
-        { name: "GitHub", handle: "@christiansousadev", url: "https://github.com/christiansousadev", type: "github" },
-        { name: "LinkedIn", handle: "in/christiansousasilva", url: "https://www.linkedin.com/in/christiansousasilva/", type: "linkedin" },
-        { name: "Email", handle: CONTACT_EMAIL, url: `mailto:${CONTACT_EMAIL}`, type: "mail" },
-      ],
+      emailLabel: "Email",
     },
     credentialsLabel: "Qualifications summary",
     credentials: [
@@ -271,7 +262,12 @@ function TerminalLine({ line }) {
   return <span className="terminal-muted">{line.text}</span>;
 }
 
-function ProfileCard({ profile, avatarAlt }) {
+function ProfileCard({ profile, avatarAlt, contacts }) {
+  const socials = [
+    { name: "GitHub", handle: contacts.githubHandle, url: contacts.githubUrl, type: "github" },
+    { name: "LinkedIn", handle: contacts.linkedinHandle, url: contacts.linkedinUrl, type: "linkedin" },
+    { name: profile.emailLabel || "E-mail", handle: contacts.email, url: `mailto:${contacts.email}`, type: "mail" },
+  ];
   return (
     <div className="profile-card-content">
       <div className="profile-card-header">
@@ -311,7 +307,7 @@ function ProfileCard({ profile, avatarAlt }) {
       </div>
 
       <div className="profile-card-socials" aria-label="Redes e canais de contato">
-        {profile.socials.map((social) => {
+        {socials.map((social) => {
           const Icon =
             social.type === "github"
               ? GithubIcon
@@ -343,7 +339,7 @@ function ProfileCard({ profile, avatarAlt }) {
   );
 }
 
-function PortraitFrame({ copy }) {
+function PortraitFrame({ copy, contacts }) {
   const [activeView, setActiveView] = useState("terminal");
   const prefersReducedMotion = useReducedMotion();
   const pointerX = useMotionValue(0);
@@ -449,7 +445,7 @@ function PortraitFrame({ copy }) {
                     exit={{ opacity: 0, scale: 0.98 }}
                     transition={{ duration: 0.2 }}
                   >
-                    <ProfileCard profile={copy.profile} avatarAlt={copy.avatarAlt} />
+                    <ProfileCard profile={copy.profile} avatarAlt={copy.avatarAlt} contacts={contacts} />
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -461,9 +457,10 @@ function PortraitFrame({ copy }) {
   );
 }
 
-export default function Hero({ data, lang = "pt" }) {
+export default function Hero({ data, contact, lang = "pt" }) {
   const [isContactOpen, setIsContactOpen] = useState(false);
   const copy = HERO_COPY[lang] || HERO_COPY.pt;
+  const contacts = resolveContacts(contact, lang);
 
   const resumeHref =
     data.resumeUrl ||
@@ -532,7 +529,7 @@ export default function Hero({ data, lang = "pt" }) {
           </motion.div>
         </div>
 
-        <PortraitFrame copy={copy} />
+        <PortraitFrame copy={copy} contacts={contacts} />
       </motion.div>
 
       <motion.dl
@@ -559,6 +556,7 @@ export default function Hero({ data, lang = "pt" }) {
         isOpen={isContactOpen}
         onClose={() => setIsContactOpen(false)}
         lang={lang}
+        contact={contact}
       />
     </section>
   );

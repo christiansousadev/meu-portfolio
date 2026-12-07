@@ -12,6 +12,7 @@ import Projects from "./components/Projects";
 import Certifications from "./components/Certifications";
 import ChatWidget from "./components/ChatWidget";
 import AdminDashboard from "./components/AdminDashboard";
+import { resolveContacts } from "./utils/contact";
 import {
   initGoogleTranslate,
   readGoogleTranslateLanguage,
@@ -169,6 +170,7 @@ export default function App() {
   }
 
   const t = portfolioData && portfolioData[lang] ? portfolioData[lang] : portfolioData.pt;
+  const contacts = resolveContacts(portfolioData.contact, lang);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -184,7 +186,7 @@ export default function App() {
         />
 
         <main className="container">
-          <Hero data={t.hero} lang={lang} />
+          <Hero data={t.hero} contact={portfolioData.contact} lang={lang} />
           <Skills data={t.skills} lang={lang} />
           <Experience data={t.exp} lang={lang} />
           <Projects data={t.proj} lang={lang} />
@@ -200,21 +202,21 @@ export default function App() {
 
             <nav className="footer-links" aria-label={copy.externalLinks}>
               <a
-                href="https://github.com/christiansousadev"
+                href={contacts.githubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 GitHub
               </a>
               <a
-                href="https://www.linkedin.com/in/christiansousasilva/"
+                href={contacts.linkedinUrl}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 LinkedIn
               </a>
-              <a href="mailto:christiansousadev@gmail.com">
-                christiansousadev@gmail.com
+              <a href={`mailto:${contacts.email}`}>
+                {contacts.email}
               </a>
             </nav>
 

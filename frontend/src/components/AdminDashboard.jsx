@@ -22,6 +22,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  Phone,
   Save,
   Search,
   Sun,
@@ -42,6 +43,7 @@ const ADMIN_SECTIONS = [
   { id: "exp", label: "Experiências", icon: BriefcaseBusiness, counted: true },
   { id: "proj", label: "Projetos", icon: FolderGit2, counted: true },
   { id: "cert", label: "Certificações", icon: Award, counted: true },
+  { id: "contact", label: "Contatos", icon: Phone },
   { id: "rag", label: "Base Factual IA (RAG)", icon: BrainCircuit },
 ];
 
@@ -566,7 +568,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
   }
 
   const slaHealthy = (stats.avg_response_ms || 0) <= 2000;
-  const isContentSection = activeTab !== "stats" && activeTab !== "rag";
+  const isContentSection = activeTab !== "stats" && activeTab !== "rag" && activeTab !== "contact";
   const activeFile = activeTab === "rag" ? RAG_FILE : CONTENT_FILE;
   const localeDoc = content.docs[CONTENT_FILE]?.[editLang];
   const sectionCounts = {
@@ -711,6 +713,8 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
                 <span className="admin-toolbar-hint">
                   {activeTab === "rag"
                     ? "A base factual é única e atende o chat nos dois idiomas."
+                    : activeTab === "contact"
+                    ? "Canais de contato compartilhados nos dois idiomas (modal, perfil e rodapé)."
                     : "Ctrl + S grava alterações pendentes de qualquer seção."}
                 </span>
               )}

@@ -464,5 +464,14 @@
       "send": "Send",
       "loading": "Processing data..."
     }
+  },
+  "contact": {
+    "phone": "",
+    "whatsapp_message_pt": "Olá Christian, vi seu portfólio e gostaria de conversar!",
+    "whatsapp_message_en": "Hi Christian, I saw your portfolio and would like to connect!",
+    "telegram": "christiansousadev",
+    "email": "christiansousadev@gmail.com",
+    "linkedin": "https://www.linkedin.com/in/christiansousasilva/",
+    "github": "https://github.com/christiansousadev"
   }
 }

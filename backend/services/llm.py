@@ -44,12 +44,24 @@ def search_json_answers(query: str, context: dict) -> str | None:
             f"{context['dados_pessoais']['perfil']} "
             f"Ele está localizado em {context['dados_pessoais']['localizacao']}."
         )
-    if any(c in q for c in ["contato", "email", "linkedin", "github", "falar"]):
-        return (
-            f"Você pode encontrar o Christian no LinkedIn ({context['contatos']['linkedin']}), "
-            f"GitHub ({context['contatos']['github']}) "
-            f"ou enviar um email para {context['contatos']['email']}."
-        )
+    if any(c in q for c in ["contato", "email", "linkedin", "github", "falar", "telefone", "whatsapp", "celular", "telegram", "número", "numero"]):
+        contatos = context.get("contatos", {})
+        partes = []
+        if contatos.get("linkedin"):
+            partes.append(f"LinkedIn ({contatos['linkedin']})")
+        if contatos.get("github"):
+            partes.append(f"GitHub ({contatos['github']})")
+        if contatos.get("email"):
+            partes.append(f"e-mail ({contatos['email']})")
+        if contatos.get("telefone"):
+            partes.append(f"WhatsApp/Telefone ({contatos['telefone']})")
+        if contatos.get("telegram"):
+            tg = contatos["telegram"]
+            tg_fmt = tg if tg.startswith(("@", "http")) else f"@{tg}"
+            partes.append(f"Telegram ({tg_fmt})")
+        if partes:
+            return f"Você pode entrar em contato com o Christian via: {', '.join(partes)}."
+        return "Você pode usar o botão 'Entrar em contato' no topo da página para falar com o Christian."
     if any(s in q for s in ["habilidade", "skill", "tecnologia", "conhece", "stack", "ferramenta"]):
         skills = "\n- ".join(context["habilidades_tecnicas"])
         return f"As principais habilidades técnicas do Christian são:\n- {skills}"
@@ -80,7 +92,7 @@ def search_json_answers(query: str, context: dict) -> str | None:
 # centralizado para evitar drift entre o search local e o seletor focado.
 # cada tupla declara: keywords da intencao, chave do contexto a anexar
 _INTENT_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("contato", "email", "linkedin", "github", "falar"), "contatos"),
+    (("contato", "email", "linkedin", "github", "falar", "telefone", "whatsapp", "celular", "telegram", "número", "numero"), "contatos"),
     (
         ("habilidade", "skill", "tecnologia", "conhece", "stack", "ferramenta"),
         "habilidades_tecnicas",

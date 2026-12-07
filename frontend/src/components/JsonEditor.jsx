@@ -8,6 +8,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Trash2, Plus, X, ChevronDown, Upload, FileText, ArrowUpRight } from "lucide-react";
 import { EASE_OUT } from "../utils/motion";
 import { CONTENT_FILE, RAG_FILE } from "../hooks/useContentStore";
+import {
+  DEFAULT_CONTACT,
+  buildWhatsappUrl,
+  normalizePhoneDigits,
+} from "../utils/contact";
 
 const PROMPT_SOFT_LIMIT = 600;
 const MAX_ROW_TAGS = 4;
@@ -84,6 +89,11 @@ const SECTION_META = {
   cert: {
     title: "Certificações",
     description: "Credenciais com emissor, ano e link de verificação.",
+  },
+  contact: {
+    title: "Contatos",
+    description:
+      "Telefone (WhatsApp), Telegram, e-mail e redes exibidos no modal de contato, perfil e rodapé.",
   },
   rag: {
     title: "Base factual da IA",
@@ -204,6 +214,21 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
     const d = { ...data };
     d[lang].proj.items[projIdx].tags[tagIdx] = value;
     setData(d);
+  };
+
+  const contactData = {
+    ...DEFAULT_CONTACT,
+    ...(data?.contact || {}),
+  };
+
+  const updateContactField = (field, value) => {
+    setData({
+      ...data,
+      contact: {
+        ...contactData,
+        [field]: value,
+      },
+    });
   };
 
   if (!data) {
@@ -742,6 +767,104 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
         </div>
       )}
 
+      {/* --- FRONTEND: CONTATOS (GLOBAL PT/EN) --- */}
+      {section === "contact" && (
+        <div className="editor-section">
+          <div className="editor-item-grid">
+            <Field label="Telefone / WhatsApp (com DDI e DDD)">
+              <input
+                className="form-input"
+                type="tel"
+                placeholder="+55 85 99999-9999"
+                value={contactData.phone || ""}
+                onChange={(e) => updateContactField("phone", e.target.value)}
+              />
+              <div className="resume-upload-row">
+                {normalizePhoneDigits(contactData.phone) ? (
+                  <a
+                    href={buildWhatsappUrl(
+                      contactData.phone,
+                      contactData.whatsapp_message_pt
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="resume-test-link"
+                  >
+                    <span>
+                      Testar link: wa.me/{normalizePhoneDigits(contactData.phone)}
+                    </span>
+                    <ArrowUpRight size={12} aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+                    Inclua DDI + DDD (ex.: +55 85 99999-9999) para abrir conversa direta no WhatsApp.
+                  </span>
+                )}
+              </div>
+            </Field>
+
+            <Field label="Telegram (usuário ou link)">
+              <input
+                className="form-input"
+                placeholder="@christiansousadev"
+                value={contactData.telegram || ""}
+                onChange={(e) => updateContactField("telegram", e.target.value)}
+              />
+            </Field>
+
+            <Field label="E-mail de contato">
+              <input
+                className="form-input"
+                type="email"
+                placeholder="seuemail@dominio.com"
+                value={contactData.email || ""}
+                onChange={(e) => updateContactField("email", e.target.value)}
+              />
+            </Field>
+
+            <Field label="LinkedIn (URL completa)">
+              <input
+                className="form-input"
+                type="url"
+                placeholder="https://www.linkedin.com/in/..."
+                value={contactData.linkedin || ""}
+                onChange={(e) => updateContactField("linkedin", e.target.value)}
+              />
+            </Field>
+
+            <Field label="GitHub (URL completa)" full>
+              <input
+                className="form-input"
+                type="url"
+                placeholder="https://github.com/..."
+                value={contactData.github || ""}
+                onChange={(e) => updateContactField("github", e.target.value)}
+              />
+            </Field>
+
+            <Field label="Mensagem inicial do WhatsApp (PT)" full>
+              <input
+                className="form-input"
+                value={contactData.whatsapp_message_pt || ""}
+                onChange={(e) =>
+                  updateContactField("whatsapp_message_pt", e.target.value)
+                }
+              />
+            </Field>
+
+            <Field label="Mensagem inicial do WhatsApp (EN)" full>
+              <input
+                className="form-input"
+                value={contactData.whatsapp_message_en || ""}
+                onChange={(e) =>
+                  updateContactField("whatsapp_message_en", e.target.value)
+                }
+              />
+            </Field>
+          </div>
+        </div>
+      )}
+
       {/* --- RAG: CONTEXTO DA IA --- */}
       {section === "rag" && (
         <div className="editor-section">
@@ -793,6 +916,31 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                     onChange={(e) => {
                       const d = { ...data };
                       d.contatos.email = e.target.value;
+                      setData(d);
+                    }}
+                  />
+                </Field>
+                <Field label="Telefone / WhatsApp">
+                  <input
+                    className="form-input"
+                    type="tel"
+                    placeholder="+55 85 99999-9999"
+                    value={data?.contatos?.telefone || ""}
+                    onChange={(e) => {
+                      const d = { ...data };
+                      d.contatos.telefone = e.target.value;
+                      setData(d);
+                    }}
+                  />
+                </Field>
+                <Field label="Telegram">
+                  <input
+                    className="form-input"
+                    placeholder="@christiansousadev"
+                    value={data?.contatos?.telegram || ""}
+                    onChange={(e) => {
+                      const d = { ...data };
+                      d.contatos.telegram = e.target.value;
                       setData(d);
                     }}
                   />
@@ -1228,6 +1376,10 @@ function EditorHeader({ section, lang }) {
       </div>
       {section === "rag" ? (
         <code className="editor-header-file">backend/data/portfolio_data.json</code>
+      ) : section === "contact" ? (
+        <span className="editor-lang-chip" title="Aplicado automaticamente em Português e Inglês">
+          PT &amp; EN · Global
+        </span>
       ) : (
         <span className="editor-lang-chip" title={`Editando o conteúdo em ${LANG_NAMES[lang]}`}>
           {LANG_NAMES[lang]} ({lang.toUpperCase()})

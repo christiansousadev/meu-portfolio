@@ -3,14 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Mail, Check, Copy, ArrowUpRight, MapPin } from "lucide-react";
-
-const CONTACTS = {
-  email: "christiansousadev@gmail.com",
-  whatsappUrl: "https://wa.me/?text=Ol%C3%A1%20Christian,%20vi%20seu%20portf%C3%B3lio%20e%20gostaria%20de%20conversar!",
-  telegramUrl: "https://t.me/christiansousadev",
-  linkedinUrl: "https://www.linkedin.com/in/christiansousasilva/",
-  githubUrl: "https://github.com/christiansousadev",
-};
+import { resolveContacts } from "../utils/contact";
 
 const COPY = {
   pt: {
@@ -33,7 +26,6 @@ const COPY = {
       },
       email: {
         title: "E-mail",
-        detail: CONTACTS.email,
         action: "Copiar",
         actionLabel: "Copiar e-mail",
         openLabel: "Abrir no cliente de e-mail",
@@ -70,7 +62,6 @@ const COPY = {
       },
       email: {
         title: "Email",
-        detail: CONTACTS.email,
         action: "Copy",
         actionLabel: "Copy email address",
         openLabel: "Open in your email app",
@@ -153,9 +144,10 @@ function GithubIcon({ size = 20, className = "" }) {
   );
 }
 
-export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
+export default function ContactModal({ isOpen, onClose, lang = "pt", contact }) {
   const [copied, setCopied] = useState(false);
   const copy = COPY[lang] || COPY.pt;
+  const contacts = resolveContacts(contact, lang);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -175,12 +167,12 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
 
   const handleCopyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(CONTACTS.email);
+      await navigator.clipboard.writeText(contacts.email);
     } catch {
       // Clipboard API indisponível (contexto não seguro/permissão negada): seleção manual
       try {
         const field = document.createElement("textarea");
-        field.value = CONTACTS.email;
+        field.value = contacts.email;
         field.setAttribute("readonly", "");
         field.style.position = "fixed";
         field.style.opacity = "0";
@@ -252,7 +244,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
               <div className="contact-modal-grid">
                 {/* WhatsApp */}
                 <a
-                  href={CONTACTS.whatsappUrl}
+                  href={contacts.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="contact-channel-item contact-channel--whatsapp"
@@ -265,13 +257,15 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                       <span className="contact-channel-name">{copy.channels.whatsapp.title}</span>
                       <ArrowUpRight size={14} className="contact-channel-arrow" aria-hidden="true" />
                     </div>
-                    <span className="contact-channel-detail">{copy.channels.whatsapp.detail}</span>
+                    <span className="contact-channel-detail">
+                      {contacts.phone || copy.channels.whatsapp.detail}
+                    </span>
                   </div>
                 </a>
 
                 {/* Telegram */}
                 <a
-                  href={CONTACTS.telegramUrl}
+                  href={contacts.telegramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="contact-channel-item contact-channel--telegram"
@@ -284,7 +278,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                       <span className="contact-channel-name">{copy.channels.telegram.title}</span>
                       <ArrowUpRight size={14} className="contact-channel-arrow" aria-hidden="true" />
                     </div>
-                    <span className="contact-channel-detail">{copy.channels.telegram.detail}</span>
+                    <span className="contact-channel-detail">{contacts.telegramHandle}</span>
                   </div>
                 </a>
 
@@ -317,7 +311,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                           )}
                         </button>
                         <a
-                          href={`mailto:${CONTACTS.email}`}
+                          href={`mailto:${contacts.email}`}
                           className="contact-email-direct"
                           title={copy.channels.email.openLabel}
                           aria-label={copy.channels.email.openLabel}
@@ -326,13 +320,13 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                         </a>
                       </div>
                     </div>
-                    <span className="contact-channel-detail">{copy.channels.email.detail}</span>
+                    <span className="contact-channel-detail">{contacts.email}</span>
                   </div>
                 </div>
 
                 {/* LinkedIn */}
                 <a
-                  href={CONTACTS.linkedinUrl}
+                  href={contacts.linkedinUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="contact-channel-item contact-channel--linkedin"
@@ -345,13 +339,13 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                       <span className="contact-channel-name">{copy.channels.linkedin.title}</span>
                       <ArrowUpRight size={14} className="contact-channel-arrow" aria-hidden="true" />
                     </div>
-                    <span className="contact-channel-detail">{copy.channels.linkedin.detail}</span>
+                    <span className="contact-channel-detail">{contacts.linkedinHandle}</span>
                   </div>
                 </a>
 
                 {/* GitHub */}
                 <a
-                  href={CONTACTS.githubUrl}
+                  href={contacts.githubUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="contact-channel-item contact-channel--github"
@@ -364,7 +358,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt" }) {
                       <span className="contact-channel-name">{copy.channels.github.title}</span>
                       <ArrowUpRight size={14} className="contact-channel-arrow" aria-hidden="true" />
                     </div>
-                    <span className="contact-channel-detail">{copy.channels.github.detail}</span>
+                    <span className="contact-channel-detail">{contacts.githubHandle}</span>
                   </div>
                 </a>
               </div>

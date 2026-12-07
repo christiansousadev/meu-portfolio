@@ -46,6 +46,8 @@ class DadosPessoais(StrictModel):
 
 class Contatos(StrictModel):
     email: EmailStr
+    telefone: Annotated[str, Field(default="", max_length=40)] = ""
+    telegram: Annotated[str, Field(default="", max_length=100)] = ""
     linkedin: HttpUrl
     github: HttpUrl
     portfolio_web: HttpUrl
@@ -179,13 +181,43 @@ class LocaleContent(StrictModel):
     chat: ChatSection
 
 
+class ContactSection(StrictModel):
+    phone: Annotated[str, Field(default="", max_length=40)] = ""
+    whatsapp_message_pt: Annotated[
+        str,
+        Field(
+            default="Olá Christian, vi seu portfólio e gostaria de conversar!",
+            max_length=400,
+        ),
+    ] = "Olá Christian, vi seu portfólio e gostaria de conversar!"
+    whatsapp_message_en: Annotated[
+        str,
+        Field(
+            default="Hi Christian, I saw your portfolio and would like to connect!",
+            max_length=400,
+        ),
+    ] = "Hi Christian, I saw your portfolio and would like to connect!"
+    telegram: Annotated[str, Field(default="christiansousadev", max_length=100)] = "christiansousadev"
+    email: Annotated[str, Field(default="christiansousadev@gmail.com", max_length=200)] = "christiansousadev@gmail.com"
+    linkedin: Annotated[
+        str,
+        Field(default="https://www.linkedin.com/in/christiansousasilva/", max_length=300),
+    ] = "https://www.linkedin.com/in/christiansousasilva/"
+    github: Annotated[
+        str,
+        Field(default="https://github.com/christiansousadev", max_length=300),
+    ] = "https://github.com/christiansousadev"
+
+
 class Portfolio(StrictModel):
     """
-    Top-level e um mapa de codigo de idioma para conteudo localizado.
+    Top-level e um mapa de codigo de idioma para conteudo localizado,
+    mais bloco global opcional de canais de contato.
     Aceita pelo menos 'pt' e 'en'.
     """
     pt: LocaleContent
     en: LocaleContent
+    contact: ContactSection = Field(default_factory=ContactSection)
 
 
 # ----------------------------------------------------------------------
