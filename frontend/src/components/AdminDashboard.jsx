@@ -445,7 +445,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       const res = await adminFetch("/api/admin/retention/purge", {
         method: "POST",
       });
-      if (!res.ok) throw new Error("Falha ao executar expurgo.");
+      if (!res.ok) throw new Error("Falha ao limpar logs antigos.");
       const data = await res.json();
       setPurgeResult(data);
       await fetchData();
@@ -619,10 +619,10 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
               type="button"
               className="btn-secondary btn-sm btn-secondary--danger"
               onClick={() => setIsPurgeModalOpen(true)}
-              title="Expurgar registros anteriores a 90 dias (LGPD)"
+              title="Limpar logs e registros anteriores a 90 dias (LGPD)"
             >
               <Trash2 size={14} />
-              <span>Expurgo 90d</span>
+              <span>Limpar logs (+90d)</span>
             </button>
 
             <button
@@ -1001,7 +1001,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
             >
               <div className="purge-modal-head">
                 <AlertTriangle size={20} />
-                <h3>Confirmar expurgo de retenção (LGPD)</h3>
+                <h3>Limpar logs anteriores a 90 dias (LGPD)</h3>
               </div>
 
               <p className="purge-modal-text">
@@ -1011,7 +1011,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
 
               {purgeResult && !purgeResult.error && (
                 <div className="purge-result">
-                  Expurgo concluído: {purgeResult.chat_logs_deleted} diálogos e{" "}
+                  Limpeza concluída: {purgeResult.chat_logs_deleted} diálogos e{" "}
                   {purgeResult.analytics_deleted} eventos removidos.
                 </div>
               )}
@@ -1039,7 +1039,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
                   onClick={executePurge}
                   disabled={isPurging}
                 >
-                  {isPurging ? "Expurgando..." : "Executar expurgo"}
+                  {isPurging ? "Limpando..." : "Confirmar limpeza"}
                 </button>
               </div>
             </motion.div>
