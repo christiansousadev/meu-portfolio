@@ -39,4 +39,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/pip" install playwright==1.62.0
           "$RUNNER_TEMP/browser/bin/python" -m playwright install --with-deps chromium
+          # Exercise Docker COPY from a checkout created with umask 077.
+          chmod 600 backend/main.py backend/data/*.example frontend/public/theme-init.js frontend/public/images/logo-64.webp
+          chmod 700 backend/core frontend/public/images
           "$RUNNER_TEMP/browser/bin/python" tests/smoke.py

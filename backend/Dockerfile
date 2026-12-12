@@ -17,7 +17,8 @@ COPY routers/ routers/
 COPY schemas/ schemas/
 COPY services/ services/
 COPY data/portfolio.json.example data/portfolio_data.json.example templates/
-RUN install -d -m 0750 -o app -g app /app/data
+# COPY preserves checkout modes. The non-root worker must read code and templates.
+RUN chmod -R a=rX /app && install -d -m 0750 -o app -g app /app/data
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"

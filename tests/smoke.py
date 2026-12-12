@@ -91,6 +91,9 @@ class PortfolioSmoke(unittest.TestCase):
             self.assertTrue(headers["Content-Security-Policy"])
             self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
         self.request("/api/health/ready")
+        for asset in ("theme-init.js", "images/logo-64.webp"):
+            expected = (ROOT / "frontend/public" / asset).read_bytes()
+            self.assertEqual(self.request("/" + asset)[0], expected)
         self.request("/missing-resume.pdf", status=404)
         self.request("/api/admin/stats", status=401)
         self.login()
