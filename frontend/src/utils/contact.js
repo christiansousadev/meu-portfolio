@@ -15,6 +15,7 @@ export const normalizePhoneDigits = (phone = "") => String(phone).replace(/\D+/g
 
 export const buildWhatsappUrl = (phone = "", message = "") => {
   const digits = normalizePhoneDigits(phone);
+  if (!/^[1-9]\d{7,14}$/.test(digits)) return "";
   const query = message ? `?text=${encodeURIComponent(message)}` : "";
   return `https://wa.me/${digits}${query}`;
 };

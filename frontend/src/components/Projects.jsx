@@ -1,5 +1,6 @@
+import useDialogFocus from "../hooks/useDialogFocus";
 // frontend/src/components/Projects.jsx
-import { useState, useEffect, useMemo } from "react";
+import { useRef, useState, useMemo } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { ArrowUpRight, FileText, X } from "lucide-react";
 import {
@@ -59,23 +60,8 @@ export default function Projects({ data, lang = "pt" }) {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [activeModalProject, setActiveModalProject] = useState(null);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && activeModalProject) {
-        setActiveModalProject(null);
-      }
-    };
-    if (activeModalProject) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = "";
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [activeModalProject]);
+  const modalTrigger = useRef(null);
+  const modalRef = useDialogFocus(Boolean(activeModalProject), () => setActiveModalProject(null), modalTrigger);
 
   const items = useMemo(() => data?.items || [], [data]);
 
@@ -126,15 +112,14 @@ export default function Projects({ data, lang = "pt" }) {
         {categories.length > 2 && (
           <motion.div className="projects-filter" variants={revealItem}>
             <LayoutGroup id="projects-filter">
-              <div className="underline-tabs" role="tablist" aria-label={copy.filterLabel}>
+              <div className="underline-tabs" role="group" aria-label={copy.filterLabel}>
                 {categories.map((cat) => {
                   const isActive = activeCategory === cat.id;
                   return (
                     <button
                       key={cat.id}
                       type="button"
-                      role="tab"
-                      aria-selected={isActive}
+                      aria-pressed={isActive}
                       className={`underline-tab ${isActive ? "is-active" : ""}`}
                       onClick={() => setSelectedCategory(cat.id)}
                     >
@@ -212,7 +197,7 @@ export default function Projects({ data, lang = "pt" }) {
                   {hasArch && (
                     <button
                       type="button"
-                      onClick={() => setActiveModalProject(project)}
+                      onClick={(event) => { modalTrigger.current = event.currentTarget; setActiveModalProject(project); }}
                       className="project-detail-btn"
                     >
                       <FileText size={14} aria-hidden="true" />
@@ -247,6 +232,8 @@ export default function Projects({ data, lang = "pt" }) {
               }}
               exit={{ opacity: 0, y: 12, scale: 0.98, transition: { duration: 0.18 } }}
               className="surface-card modal-card"
+              ref={modalRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="project-modal-title"

@@ -1,406 +1,150 @@
 # Christian Sousa | Engenharia de Software & Governança de TI
 
-Plataforma fullstack de alta confiabilidade e segurança corporativa desenvolvida com **React 18 + Vite** e **Python 3.12 + FastAPI**, orquestrada em **Docker Compose**, integrada a **Cloudflare Tunnel (Zero Trust)** e protegida por **Cloudflare Turnstile**.
+Portfólio bilíngue com projetos, experiência, certificações, canais de contato e um assistente em português e inglês. O console em `/admin` publica conteúdo e anexos e mostra métricas de uso. [Portfólio](https://christiansousa.dev) · [GitHub](https://github.com/christiansousadev) · [LinkedIn](https://www.linkedin.com/in/christiansousasilva/)
 
-🌐 **Ambiente de Produção:** [https://christiansousa.dev](https://christiansousa.dev)
+## Arquitetura
 
----
-
-## 1. Visão Geral e Pilares do Projeto
-
-O sistema opera como portfólio técnico de engenharia de software, automação e governança de TI. A aplicação combina uma vitrine pública sob **Design Editorial de Engenharia** (*Obsidian Graphite* no tema escuro e *Technical Paper* no tema claro), um assistente conversacional corporativo (**RAG com controle de contexto**) e um **Console de Governança** restrito (`/admin`) para telemetria operacional, auditoria e edição em tempo real do conteúdo.
-
-```
-+-----------------------------------------------------------------------------------------+
-|                                    PILARES ARQUITETURAIS                                |
-+-----------------------------+-----------------------------+-----------------------------+
-|    SAME-ORIGIN DOCKER       |     ZERO TRUST TUNNEL       |   GOVERNANÇA & LGPD NATIVA  |
-| Sem CORS · Sem subdomínios  | Sem portas abertas no host  | Redação de PII · 90d Purge  |
-| Nginx roteia / e /api/      | Borda Cloudflare + Turnstile| Trilha CIM · Fsync atômico  |
-+-----------------------------+-----------------------------+-----------------------------+
+```text
+Visitante → Cloudflare → cloudflared → Nginx → SPA React
+                                          └─ /api/ → FastAPI → volume de dados
 ```
 
-### Tecnologias Centrais
+| Componente | Responsabilidade |
+|---|---|
+| React, Vite e Nginx | Vitrine PT/EN, tema persistido, filtros de projetos, histórico expansível, chat e console carregados sob demanda. Nginx serve a SPA, faz proxy da API e revalida mídia sem versão. |
+| FastAPI e Python 3.12 | Valida os contratos, autentica o administrador, publica mídia e mantém os documentos JSON com escrita atômica e controle de revisão. |
+| SQLite | Guarda métricas por até 90 dias. Workers compartilham as cotas e consultam o mesmo estado de sessão. Use disco local com suporte a locks. |
+| Cloudflare Tunnel e Turnstile | O túnel alcança `http://frontend:80` pela rede Docker. Turnstile é verificado pelo servidor no login de produção. A porta de diagnóstico do Nginx escuta apenas em `127.0.0.1` no host. |
 
-| Camada | Tecnologia | Função no Sistema |
-|---|---|---|
-| **Frontend** | React 18, Vite 5, Framer Motion, Lucide Icons | SPA interativa (`Instrument Sans` + `JetBrains Mono`), coreografia `layoutId`, timeline dinâmica, diagrama SVG e console `/admin` |
-| **Borda / Edge** | Cloudflare Tunnel (`cloudflared`) & Cloudflare Turnstile | Tunelamento criptografado outbound, terminação TLS 1.3, mitigação DDoS e proteção antibot |
-| **Proxy / Servidor Web** | Nginx 1.27 Alpine | Proxy reverso interno `/api/`, compressão Gzip, cache de assets estáticos e SPA fallback |
-| **Backend API** | Python 3.12, FastAPI, Uvicorn, Pydantic V2 | API REST assíncrona, validação estrita (`extra='forbid'`), sessão por cookie `HttpOnly` e rate limiting |
-| **IA & RAG Corporativo** | Gemini 1.5 Flash, Ollama, OpenAI, DeepSeek + JSON Local | Assistente conversacional com resposta determinística local ou RAG com recorte focado de contexto |
-| **Persistência de Dados** | JSON & JSONL em bind mount (`backend/data`) | Escrita atômica (`tempfile` + `fsync` + `os.replace`), auto-seed via `.example` e retenção de 90 dias |
+### Conteúdo e chat
 
----
+A vitrine e os fatos públicos do assistente usam o conteúdo publicado em `portfolio.json`. O arquivo `portfolio_data.json` guarda contexto editorial adicional. As perguntas reconhecidas são atendidas localmente. O modo inicial `json_only` dispensa serviços externos. Gemini requer `GEMINI_API_KEY` e o identificador de um modelo disponível na conta em `GEMINI_MODEL`. Ollama requer um servidor acessível ao contêiner em `OLLAMA_URL` e o modelo instalado em `OLLAMA_MODEL`. O painel lista os motores configurados. Confirme que um motor externo efetivamente responde antes de selecioná-lo para visitantes. [Modelos disponíveis no Gemini](https://ai.google.dev/gemini-api/docs/models)
 
-## 2. Topologia de Rede e Fluxo Operacional
+A telemetria guarda horário, identificador de rastreio, origem da resposta e latência. Uma visita registra um caminho normalizado. Texto de conversa, IP e navegador ficam fora do histórico do painel. A proteção contra abuso usa um identificador derivado do IP em uma janela curta. Em modo externo, a pergunta e o contexto selecionado seguem para o provedor. O expurgo automático remove eventos vencidos e o console permite consultar a última execução. Métricas e dumps exportados também precisam de uma política de retenção no local onde forem guardados.
 
-A infraestrutura adota o paradigma **Zero Port Exposure**: o servidor não precisa expor portas `80` ou `443` no roteador ou firewall público. Toda a comunicação externa trafega de dentro para fora através do Cloudflare Tunnel.
+## Primeiro deploy em Linux
 
-```
-                              [ CLIENTE / NAVEGADOR ]
-                                         │
-                                         │ HTTPS :443 (TLS 1.3 / Borda Cloudflare)
-                                         ▼
-                          [ REDE DE BORDA CLOUDFLARE ]
-                    (WAF · Proteção DDoS · Desafio Turnstile)
-                                         │
-                                         │ Túnel Criptografado Outbound
-                                         ▼
-             ┌────────────────────────────────────────────────────────┐
-             │              DOCKER NETWORK: portfolio-net             │
-             │                                                        │
-             │  ┌───────────────────────────────┐                     │
-             │  │ Container: cloudflared        │                     │
-             │  │ (cloudflare/cloudflared)      │                     │
-             │  └───────────────┬───────────────┘                     │
-             │                  │ HTTP interno: frontend:80           │
-             │                  ▼                                     │
-             │  ┌───────────────────────────────┐                     │
-             │  │ Container: portfolio-frontend │ ◄── [Opcional LAN]  │
-             │  │ (Nginx 1.27 Alpine)           │     Host: :8085     │
-             │  │ ├─ /          → SPA Estática  │                     │
-             │  │ └─ /api/      → Proxy Pass ─┐ │                     │
-             │  └─────────────────────────────┼─┘                     │
-             │                                │                       │
-             │                                ▼                       │
-             │  ┌───────────────────────────────┐                     │
-             │  │ Container: portfolio-backend  │                     │
-             │  │ (FastAPI / Uvicorn · UID 1000)│                     │
-             │  │ Porta interna: 8000 (Sem bind)│                     │
-             │  └───────────────┬───────────────┘                     │
-             └──────────────────┼─────────────────────────────────────┘
-                                │
-                                ▼ [ Bind Mount ]
-                       ./backend/data (Host UID 1000)
-```
+1. Disponha de Docker com Compose, espaço em disco e um diretório persistente exclusivo para este projeto. Configure o hostname no Cloudflare Tunnel apontando para `http://frontend:80`. Cadastre o mesmo hostname na configuração do widget Turnstile. O Compose reserva as redes `10.247.42.0/28` e `10.247.43.0/28`. Se alguma já estiver em uso na VPS, escolha prefixos livres e distintos em `PORTFOLIO_EDGE_PREFIX` e `PORTFOLIO_API_PREFIX` no `.env`. Cada valor contém os três primeiros octetos. A confiança nos proxies acompanha esses endereços.
+2. Baixe o repositório e crie o arquivo de configuração uma vez. Em uma instalação existente, use a seção de migração antes de iniciar a nova versão.
 
-### Princípios Técnicos Aplicados
-
-- **Arquitetura Same-Origin:** O frontend consome rotas relativas (`/api/...`). Não há chamadas diretas a subdomínios de API pelo navegador, eliminando problemas de CORS e simplificando o escopo de cookies `SameSite=Lax`.
-- **Isolamento de Contêineres:** O container do backend não publica portas no host (`8000/tcp` permanece restrita à rede interna `portfolio-net`); o container do frontend roda com filesystem `read_only: true`.
-- **Resolução Defensiva de IP Real:** O backend lê `CF-Connecting-IP` / `X-Forwarded-For` somente quando o peer TCP pertence a `TRUSTED_PROXIES`, garantindo rate limiting e auditoria resistentes a *IP spoofing*.
-- **Persistência Bind-Mount com Proteção de Produção:** `./backend/data` é montado em `/app/data` com UID/GID alinhado ao usuário do host (`PUID=1000` / `PGID=1000`, sem necessidade de `chmod 777`). Os arquivos vivos (`portfolio.json`, `portfolio_data.json`, `runtime_state.json` e `*.jsonl`) são ignorados pelo `.gitignore` para nunca serem sobrescritos em um `git pull`, sendo inicializados automaticamente no primeiro boot a partir dos templates `.example`.
-
----
-
-## 3. Módulos e Recursos do Sistema
-
-### 3.1 Interface do Usuário (Frontend)
-- **Design System & Motion Coreografado:** Tipografia `Instrument Sans` + `JetBrains Mono` com `tabular-nums`, profundidade atmosférica com grid esmaecido e superfícies translúcidas, além de utilitários centralizados de animação em `motion.js` respeitando `prefers-reduced-motion`.
-- **Navbar & Internacionalização Resiliente:** Indicadores deslizantes via `layoutId`, *drawer* móvel, *scroll spy* e tradução PT/EN via Google Website Translator (`googleTranslate.js`) sobre fonte única em português, acompanhada de patch defensivo de reconciliação DOM em `main.jsx` e blindagem `notranslate` no `/admin`.
-- **Hero & Credenciais:** Entrada coreografada (`staggerChildren`), terminal ilustrativo de sincronização ERP → PostgreSQL (contratos, conciliação, LGPD e auditoria) em moldura com inclinação 3D sutil e feixe de borda, CTAs diretos e barra de credenciais com iluminação reativa ao hover.
-- **Matriz de Competências & Diagrama de Fluxo (`Skills`):** Diagrama SVG interativo (*ERPs/CRMs/APIs → Integração → Dados & IA → Governança*) sincronizado no hover com os 3 domínios arquiteturais, lista de entregas e `tags` dinâmicas lidas do JSON.
-- **Timeline Interativa (`Experience`):** Linha guia preenchida conforme a rolagem, marcador luminoso, destaque deslizante entre experiências e expansão animada (`AnimatePresence`) do histórico completo.
-- **Projetos & Modal de Especificação (`Projects`):** Abas de filtro derivadas dinamicamente das categorias cadastradas, grade uniforme em 2 colunas e modal condicional **Especificação** exibido quando o projeto possui detalhamento técnico (`architecture`).
-- **Certificações (`Certifications`):** Credenciais oficiais com emissor, ano tabular, escopo da competência e link de verificação externa.
-- **Assistente Conversacional (`ChatWidget`):** Painel discreto com sugestões rápidas, parser seguro de Markdown (negrito, listas, links externos, blocos de código copiáveis sem `dangerouslySetInnerHTML`) e fechamento por `Esc`.
-- **Console de Governança (`/admin`):**
-  - Autenticação protegida por **Cloudflare Turnstile** (container DOM isolado sem filhos React) e cookie `HttpOnly`.
-  - Faixa tabular de KPIs reais (diálogos, `page_view`, latência média com status de SLA < 2.000 ms) integrada ao seletor de motor de resposta em runtime (`Gemini 1.5 Flash` ou `JSON Determinístico`).
-  - Tabela de auditoria de diálogos com busca textual, filtro de violação de SLA, exportação JSON (padrão ISO 27001 / SIEM) e modal de expurgo LGPD (90 dias).
-- **Editor Semântico de Conteúdo (`JsonEditor`):** Edição estruturada de `portfolio.json` (**Apresentação / Hero**, **Habilidades**, **Experiências**, **Projetos** com `architecture` e `tags`, **Certificações**) e de `portfolio_data.json` (base factual do RAG), com indicador de sincronização, download de backup e hierarquia visual focada em um único CTA primário (**Salvar alterações**).
-
-### 3.2 Segurança, Backend e RAG
-- **RAG Corporativo Econômico em Tokens:** Roteamento determinístico local em `json_only` (custo zero e latência sub-milissegundo) ou orquestração multi-provider (`gemini`, `openai`, `ollama`, `deepseek`) enviando ao prompt apenas as seções pertinentes de `portfolio_data.json`.
-- **Validação Estrita de Contratos:** Schemas Pydantic V2 (`StrictModel` com `extra="forbid"` e limites de tamanho `ShortStr` / `MediumStr` / `LongStr`) bloqueiam *mass assignment* e payloads malformados antes da escrita em disco.
-- **Autenticação & Anti-Timing Attack:** Cookie `admin_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/api/admin`), comparação de usuário em tempo constante (`hmac.compare_digest`) e verificação `bcrypt` com sanitização de hashes escapados (`$$`).
-- **Mascaramento Recursivo de PII & Auditoria CIM:** Logs estruturados em JSON com redação automática de CPFs, e-mails, tokens `Bearer`, hashes `bcrypt` e JWTs (LGPD Art. 6º, III), além de trilha dedicada `audit.file_write` (ISO 27001 A.12.4) e correlação por `X-Trace-ID` (`contextvars`).
-
----
-
-## 4. Estrutura de Diretórios
-
-```
-meu-portfolio/
-├── backend/
-│   ├── core/
-│   │   ├── config.py              # Carrega .env e expõe Settings (dataclass imutável)
-│   │   ├── security.py            # JWT, sanitização de bcrypt e validação de cookie
-│   │   ├── logging_config.py      # Formatação JSON, redação de PII e auditoria CIM
-│   │   ├── proxy.py               # Resolução defensiva de IP real (CF-Connecting-IP)
-│   │   ├── rate_limit.py          # Rate limiting em memória por janela deslizante
-│   │   ├── security_headers.py    # CSP estrita na API, HSTS, X-Frame-Options DENY
-│   │   ├── trace_context.py       # ContextVar para propagação assíncrona do Trace ID
-│   │   └── trace_middleware.py    # Middleware injetor de X-Trace-ID
-│   ├── routers/
-│   │   ├── chat.py                # Endpoints públicos (/portfolio, /chat, /analytics/track)
-│   │   └── admin.py               # Endpoints protegidos (/admin/*: login, KPIs, config, purge)
-│   ├── services/
-│   │   ├── config_repo.py         # Auto-seed, whitelist e escrita atômica (0664 + fsync)
-│   │   ├── jsonl_store.py         # Append-only JSONL, métricas e expurgo de 90 dias
-│   │   ├── llm.py                 # Recorte focado de contexto RAG e provedores LLM
-│   │   └── runtime_state.py       # Persistência atômica do provedor ativo em runtime
-│   ├── schemas/
-│   │   └── portfolio.py           # Contratos Pydantic V2 estritos (extra='forbid')
-│   ├── data/                      # Bind mount persistente (/app/data no container)
-│   │   ├── portfolio.json.example      # Template versionado da vitrine pública
-│   │   ├── portfolio_data.json.example # Template versionado da base factual do RAG
-│   │   ├── portfolio.json              # [gitignored] Conteúdo ativo em produção
-│   │   ├── portfolio_data.json         # [gitignored] Base RAG ativa em produção
-│   │   ├── runtime_state.json          # [gitignored] Estado em runtime (intérprete ativo)
-│   │   └── *.jsonl                     # [gitignored] Logs de chat e telemetria
-│   ├── Dockerfile                 # Multi-stage Python 3.12-slim com usuário app (UID/GID 1000)
-│   └── requirements.txt           # Dependências Python travadas
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Navbar.jsx         # Cabeçalho editorial, i18n, tema e scroll spy
-│   │   │   ├── Hero.jsx           # Apresentação, terminal emoldurado e barra de credenciais
-│   │   │   ├── Skills.jsx         # Matriz arquitetural de 3 domínios, entregas e tags dinâmicas
-│   │   │   ├── Experience.jsx     # Ledger cronológico tabular em 2 colunas
-│   │   │   ├── Projects.jsx       # Projetos com abas dinâmicas e modal de especificação
-│   │   │   ├── Certifications.jsx # Grade de certificações e verificação externa
-│   │   │   ├── ChatWidget.jsx     # Assistente conversacional com parser seguro de Markdown
-│   │   │   ├── AdminDashboard.jsx # Console de governança, Turnstile, KPIs e auditoria
-│   │   │   └── JsonEditor.jsx     # Editor semântico do portfólio (Hero/Skills/Exp/Proj/Cert) e RAG
-│   │   ├── hooks/
-│   │   │   └── useContentStore.js # Gerenciamento de estado de conteúdo e dirty tracking no admin
-│   │   ├── utils/
-│   │   │   ├── adminApi.js        # Utilitário centralizado de chamadas autenticadas à API admin
-│   │   │   ├── googleTranslate.js # Integração controlada com Google Website Translator
-│   │   │   └── motion.js          # Curvas, variantes e presets compartilhados de Framer Motion
-│   │   ├── App.jsx                # Orquestração de rotas (/ e /admin), tema e rodapé
-│   │   ├── index.css              # Design system Obsidian Graphite / Technical Paper
-│   │   └── main.jsx               # Bootstrap React + patch defensivo de reconciliação DOM
-│   ├── public/
-│   │   ├── images/
-│   │   │   ├── logo-64.webp       # Logo oficial exibida na Navbar
-│   │   │   └── og-cover.jpg       # Imagem de compartilhamento (Open Graph) 1200x630
-│   │   └── icon.ico               # Favicon
-│   ├── nginx.conf                 # Proxy reverso /api/, compressão Gzip e headers SPA
-│   ├── Dockerfile                 # Multi-stage Node 20 -> Nginx 1.27 Alpine
-│   └── package.json
-├── auditorias/
-│   └── analise_detalhada_modulos.md # Dossiê técnico e auditoria detalhada dos módulos
-├── docker-compose.yml             # Orquestração: backend + frontend + cloudflared
-├── .env.example                   # Modelo documentado de variáveis de ambiente
-├── .gitignore
-└── README.md
-```
-
----
-
-## 5. Guia de Deploy em Produção (Servidor Ubuntu)
-
-### Passo 5.1: Conectar ao Servidor e Clonar o Repositório
 ```bash
-ssh christiansousadev@christianserver
-cd ~
 git clone https://github.com/christiansousadev/meu-portfolio.git
 cd meu-portfolio
+umask 077
+cp -n .env.example .env
+chmod 600 .env
 ```
 
-### Passo 5.2: Criar o Arquivo de Variáveis de Ambiente (`.env`)
+3. Preencha o `.env` com estes valores.
+
+| Variável | Valor esperado |
+|---|---|
+| `JWT_SECRET` | Chave aleatória de pelo menos 32 bytes. Gere uma com `openssl rand -hex 32` na máquina de implantação. |
+| `ADMIN_USER`, `ADMIN_PASSWORD_HASH` | Usuário administrativo e hash bcrypt da senha. Coloque o hash entre aspas simples no `.env` para preservar os sinais de dólar. |
+| `ALLOWED_ORIGINS` | Origem HTTPS pública completa, por exemplo `https://christiansousa.dev`. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Par do widget autorizado para esse hostname. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Token do túnel atribuído ao serviço `cloudflared`. |
+| `PUID`, `PGID`, `PORTFOLIO_HOST_DATA_DIR` | UID/GID não root e diretório de dados no host. Os padrões são `1000`, `1000` e `./backend/data`. |
+| `FRONTEND_PORT`, `UVICORN_WORKERS` | Porta de diagnóstico em loopback e número de workers. Os padrões são 8085 e 2. |
+
+Para gerar o hash sem colocar a senha no histórico do shell, execute no ambiente Python do projeto preparado conforme a seção de desenvolvimento. Use uma senha única com até 72 bytes UTF-8.
+
 ```bash
-cp .env.example .env
-nano .env
-```
-Preencha com suas configurações de produção:
-
-```env
-# Ambiente
-ENV=production
-
-# JWT de Sessao (gere com: openssl rand -hex 32)
-JWT_SECRET=sua_chave_jwt_secreta_aqui
-JWT_EXPIRATION_MINUTES=60
-
-# Porta local do frontend no host e alinhamento de UID/GID do bind mount
-FRONTEND_PORT=8085
-PUID=1000
-PGID=1000
-
-# Origens autorizadas para CORS
-ALLOWED_ORIGINS=https://christiansousa.dev,http://localhost:8085,http://localhost:8081
-
-# Proxies confiaveis (Docker + Loopback)
-TRUSTED_PROXIES=127.0.0.1/32,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16
-
-# Cloudflare Tunnel & Turnstile
-CLOUDFLARE_TUNNEL_TOKEN=seu_token_do_cloudflare_tunnel_aqui
-TURNSTILE_SITE_KEY=sua_turnstile_site_key_aqui
-TURNSTILE_SECRET_KEY=sua_turnstile_secret_key_aqui
-
-# Interprete padrao de IA (json_only ou gemini)
-ACTIVE_INTERPRETER=json_only
-GEMINI_API_KEY=
-
-# Credenciais Administrativas
-# Recomendado em producao: hash bcrypt (gere com o comando abaixo).
-# Caso definido direto no docker-compose.yml, escape cada '$' como '$$'; no arquivo .env mantenha simples entre aspas simples ou sem interpolacao.
-ADMIN_USER=admin@christiansousa.dev
-ADMIN_PASSWORD_HASH=
+python -c 'import bcrypt,getpass; print(bcrypt.hashpw(getpass.getpass("Senha: ").encode(),bcrypt.gensalt()).decode())'
 ```
 
-Para gerar o `ADMIN_PASSWORD_HASH` com segurança:
+4. Garanta que o UID/GID configurado consiga ler e gravar no volume. Para um **novo diretório dedicado** com os IDs padrão, use o exemplo abaixo e defina `PORTFOLIO_HOST_DATA_DIR=/srv/portfolio/data` no `.env`. Em um volume existente, confira o caminho e a propriedade dos arquivos antes de alterá-los. Diretórios podem usar `0750`, e arquivos privados, `0600` ou `0640`.
+
 ```bash
-python3 -c "from passlib.context import CryptContext; print(CryptContext(schemes=['bcrypt']).hash('SUA_SENHA_FORTE'))"
-```
-*(Em desenvolvimento ou migração inicial, `config.py` também aceita `ADMIN_PASSWORD` como fallback, convertendo-a em hash em memória na inicialização).*
-
-### Passo 5.3: Obter e Configurar a Chave do Google Gemini (Opcional)
-1. Gere uma chave no [Google AI Studio](https://aistudio.google.com/app/apikey).
-2. Edite `~/meu-portfolio/.env` e preencha `GEMINI_API_KEY=AIzaSy...`.
-3. Reinicie apenas o backend:
-   ```bash
-   docker compose restart backend
-   ```
-*(A alternância entre `Gemini 1.5 Flash` e `JSON Determinístico` pode ser feita em tempo real em `/admin`).*
-
-### Passo 5.4: Ajustar Propriedade e Permissões de `backend/data` (Sem `chmod 777`)
-O container `portfolio-backend` executa sob o usuário não-root `app` alinhado a `PUID:PGID` (padrão `1000:1000`). Garanta que a pasta `backend/data` pertença ao seu usuário Linux no host:
-```bash
-sudo chown -R $(id -u):$(id -g) backend/data && chmod -R 775 backend/data
-```
-*(Se `id -u` no seu servidor retornar um valor diferente de `1000`, defina `PUID` e `PGID` correspondentes no `.env`).*
-
-### Passo 5.5: Subir a Stack Completa
-```bash
+sudo install -d -o 1000 -g 1000 -m 0750 /srv/portfolio/data
+docker compose config --quiet
 docker compose up -d --build
-```
-
-### Passo 5.6: Verificar Status dos Containers
-```bash
 docker compose ps
+curl -fsS http://127.0.0.1:8085/api/health/ready
 ```
-Os 3 serviços devem operar saudáveis:
-- `portfolio-backend` (`Up (healthy)`)
-- `portfolio-frontend` (`Up`)
-- `portfolio-cloudflared` (`Up`)
 
----
+5. Pelo **domínio HTTPS**, abra a página inicial e `/admin/`, conclua um desafio Turnstile real e publique os currículos PT e EN aprovados. O clone novo omite os botões de currículo até existir um arquivo disponível. Confira a abertura do PDF em ambos os idiomas, um selo enviado pelo painel e o canal de contato desejado. Use o campo de telefone para ativar o WhatsApp. O relatório local de auditoria está em `auditorias/` nos ambientes que conservam essa pasta.
 
-## 6. Configuração no Painel Cloudflare (Zero Trust)
+## Atualizar uma instalação que já tem visitantes
 
-1. No painel da Cloudflare, acesse **Zero Trust** → **Networks** → **Tunnels**.
-2. Selecione o túnel correspondente ao `CLOUDFLARE_TUNNEL_TOKEN`.
-3. Em **Public Hostnames**, aponte o domínio público para o Nginx interno da rede Docker:
-   - **Public Hostname:** `christiansousa.dev`
-   - **Service Type:** `HTTP`
-   - **URL:** `frontend:80`
+- Reserve uma janela com os escritores antigos parados. Antes do primeiro boot da nova versão, faça uma cópia privada consistente do volume legado e separe o arquivo de segredos. Inclua os JSONL originais nessa cópia **apenas** se o plano de rollback e a política de privacidade exigirem. O snapshot pode conter diálogos e IPs integrais. Defina acesso e prazo de eliminação para ele.
+- Preserve os JSONs, uploads e a configuração de usuário do volume anterior. No primeiro boot, a API importa dos JSONL apenas métricas recentes. Após o commit da migração, remove os arquivos de histórico bruto correspondentes. O estado permite retomar uma migração interrompida. A reversão para a aplicação antiga com seu histórico exige o snapshot anterior.
+- Os templates são usados na inicialização dos documentos ausentes. Textos, links, telefone e currículos já publicados devem ser revisados pelo editor. A imagem do frontend exclui PDFs locais ignorados pelo Git. Se a publicação antiga dependia de arquivos em `frontend/public`, envie esses PDFs pelo painel e salve a revisão.
+- Faça novo login. As sessões da versão antiga são substituídas pelo registro de sessões revogáveis. Confira prontidão, upload, publicação, leitura de um projeto e contadores recentes antes de encerrar a janela.
 
----
+Atualizações posteriores podem ser instaladas com `git pull --ff-only` seguido de `docker compose up -d --build`. Após alterar o `.env`, recrie os serviços que consomem as variáveis. Por exemplo, para trocar as credenciais de administração e do túnel, use `docker compose up -d --force-recreate backend cloudflared`. A porta local e o endereço de confiança do túnel também exigem recriar o frontend quando mudam. Confirme o acesso HTTPS e a saúde da API. [Comportamento de restart no Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
 
-## 7. Fluxo de Atualização e Manutenção no Servidor Linux
+## Backup e restauração
 
-### 7.1 Atualização Padrão (Após `git push`)
+Use [ops/backup.py](ops/backup.py) com Python 3.12 no host, pelo usuário que tem acesso ao volume. O utilitário copia documentos, uploads, estado do motor e métricas. A cópia do banco usa a API de backup do SQLite. As cotas efêmeras e as sessões ficam fora do material a restaurar. O manifesto SHA-256 permite conferir os arquivos. Mantenha o `.env` e as credenciais de borda no seu mecanismo de segredos.
+
+Para obter um ponto consistente entre anexos, documentos e banco, pare os escritores. Escolha um destino novo de backup. Exemplo para a instalação em `/srv/portfolio/data`:
+
 ```bash
-cd ~/meu-portfolio && git pull origin main && docker compose up -d --build
+docker compose stop backend
+python3 ops/backup.py create /srv/portfolio/data /srv/backups/portfolio-2026-12-12
+docker compose up -d backend
 ```
-> **Nota importante:** Como `backend/data/portfolio.json` e `backend/data/portfolio_data.json` estão protegidos no `.gitignore`, o `git pull` atualiza o código e os templates `.example` **sem apagar** os textos e projetos que você já cadastrou em produção.
 
-### 7.2 Sincronização Forçada em Caso de `divergent branches`
+Confira a recuperação antes de precisar dela. O destino de restauração precisa ser novo.
+
 ```bash
-cd ~/meu-portfolio && git fetch origin main && git reset --hard origin/main && docker compose up -d --build
+python3 ops/backup.py restore /srv/backups/portfolio-2026-12-12 /srv/portfolio/data-restaurada
 ```
 
-### 7.3 Rebuild Limpo Sem Cache
+Ajuste o proprietário do diretório restaurado ao UID/GID configurado. Para usá-lo, aponte `PORTFOLIO_HOST_DATA_DIR` ao destino validado, recrie o backend e confira prontidão, conteúdo e PDFs. Guarde uma segunda cópia com acesso restrito em armazenamento independente da VPS. A implantação padrão usa um único host.
+
+## Contratos da API
+
+| Rotas | Uso |
+|---|---|
+| `GET /api/portfolio`, `POST /api/chat`, `POST /api/analytics/track` | Conteúdo público, pergunta com `message` e `lang` (`pt` ou `en`) e evento `page_view`. |
+| `GET /api/health/live`, `GET /api/health/ready` | Verificação do processo e prontidão dos dados e do armazenamento. |
+| `GET` ou `HEAD /api/uploads/{category}/{filename}` | Mídia publicada pelo console. O Nginx encaminha imagens e PDFs à API. |
+| `GET /api/admin/turnstile-key`, `POST /api/admin/login`, `POST /api/admin/logout` | Chave pública do desafio, abertura e revogação da sessão. |
+| `GET /api/admin/stats`, `GET /api/admin/logs`, `POST /api/admin/retention/purge` | Métricas, histórico mínimo paginado por `limit` e `offset`, e expurgo. O painel informa o alcance da exportação. |
+| `GET` ou `POST /api/admin/interpreter` | Consulta e alteração entre os motores configurados. |
+| `GET /api/admin/config?filename=…`, `POST /api/admin/config` | A leitura devolve `ETag`. Envie essa revisão em `If-Match` junto de `filename` e `content`. Uma revisão desatualizada recebe 412. |
+| `POST /api/admin/upload-file`, `POST /api/admin/delete-file` | Anexos com nome único e validação no servidor. A publicação do documento atualiza a referência. São aceitos PDFs de até 15 MiB, PNG/JPEG/WebP de até 5 MiB e SVGs estáticos de até 256 KiB. O perfil SVG permite desenhos, gradientes e sombras locais. |
+
+Os limites por visitante são compartilhados entre workers. A janela de um minuto permite 5 tentativas de login, 30 mensagens e 20 eventos de telemetria. A identidade encaminhada é aceita apenas através do proxy explicitamente configurado. O backend de produção exige HTTPS nas origens permitidas e emite cookie `HttpOnly`, `Secure`, `SameSite=Lax` e escopo `/api/admin`.
+
+## Desenvolvimento e verificação
+
+**Backend** · Python 3.12, a partir da raiz. Use um diretório local separado dos dados publicados. Para exercitar o console, defina também `ADMIN_USER` e `ADMIN_PASSWORD` no ambiente local de desenvolvimento.
+
 ```bash
-cd ~/meu-portfolio && docker compose build --no-cache frontend backend && docker compose up -d
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r backend/requirements.txt
+export ENV=development
+export PORTFOLIO_DATA_DIR="$(mktemp -d)"
+python -m uvicorn main:app --app-dir backend --port 8000
 ```
 
-### 7.4 Recarregar Apenas Variáveis do `.env`
-```bash
-nano ~/meu-portfolio/.env
-docker compose restart backend      # alterações de IA, JWT, Turnstile ou credenciais
-docker compose restart cloudflared  # alteração de CLOUDFLARE_TUNNEL_TOKEN
-```
+No PowerShell use `.\.venv\Scripts\Activate.ps1`, `$env:ENV='development'` e `$env:PORTFOLIO_DATA_DIR` apontando a um diretório de trabalho novo.
 
-### 7.5 Monitoramento e Limpeza
-```bash
-docker compose ps
-docker compose logs -f --tail=50
-docker compose logs -f backend
-docker image prune -f
-```
+**Frontend** · Node 24 LTS, em outro terminal.
 
-### 7.6 Solução do Erro `Erro de permissão ao gravar em backend/data`
-Caso o painel `/admin` exiba erro de permissão ao salvar configurações, isso indica divergência de UID/GID entre arquivos antigos em `backend/data` no host e o usuário não-root do container. Nunca utilize `chmod 777`; corrija de forma segura executando no servidor:
-```bash
-cd ~/meu-portfolio
-sudo chown -R $(id -u):$(id -g) backend/data
-chmod -R 775 backend/data
-PUID=$(id -u) PGID=$(id -g) docker compose up -d --build backend
-```
-
-### 💡 Atalho Recomendado (Alias no `.bashrc`)
-```bash
-echo "alias atualizar-portfolio='cd ~/meu-portfolio && git pull origin main && PUID=\$(id -u) PGID=\$(id -g) docker compose up -d --build'" >> ~/.bashrc
-source ~/.bashrc
-```
-
----
-
-## 8. Execução em Desenvolvimento Local
-
-### Backend
-```bash
-cd backend
-python -m venv venv
-.\venv\Scripts\activate          # Linux/macOS: source venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
-
-### Frontend
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
-Acesse `http://localhost:5173` (o Vite encaminha `/api/` para `http://localhost:8000` via `vite.config.js`).
 
----
+O Vite serve a interface em `http://localhost:5173` e encaminha `/api/` para `127.0.0.1:8000`. O build de produção usa o mesmo lock do npm e entrega as fontes pelo próprio domínio. O código de configuração dos limites está em [rate_limit.py](backend/core/rate_limit.py), a borda em [nginx.conf](frontend/nginx.conf) e os controles dos contêineres em [docker-compose.yml](docker-compose.yml).
 
-## 9. Tabela de Endpoints da API
+A [CI](.github/workflows/verify.yml) executa lint, build, auditoria npm, testes de backend, restauração e navegação com Nginx. Para reproduzir os testes de backend a partir da raiz:
 
-### Rotas Públicas
-| Método | Rota | Descrição |
-|---|---|---|
-| `GET` | `/api/portfolio` | Retorna os dados do portfólio (`portfolio.json`) para hidratação da SPA |
-| `POST` | `/api/chat` | Processa pergunta do visitante via modo determinístico local ou LLM/RAG |
-| `POST` | `/api/analytics/track` | Registra evento de telemetria (`page_view`) |
+```bash
+PYTHONPATH=backend python -m unittest discover -s backend/tests -v
+python -m unittest discover -s tests -p 'test_*.py' -v
+```
 
-### Rotas Administrativas (Protegidas por Cookie `admin_session`)
-| Método | Rota | Descrição |
-|---|---|---|
-| `GET` | `/api/admin/turnstile-key` | Retorna a Site Key pública do Cloudflare Turnstile |
-| `POST` | `/api/admin/login` | Valida credenciais + Turnstile e emite cookie `HttpOnly` |
-| `POST` | `/api/admin/logout` | Remove o cookie de sessão administrativa |
-| `GET` | `/api/admin/stats` | Retorna KPIs consolidados, eventos recentes e intérprete ativo |
-| `GET` | `/api/admin/logs` | Retorna os últimos 100 diálogos registrados do assistente |
-| `GET` | `/api/admin/interpreter` | Consulta o motor de resposta ativo em runtime |
-| `POST` | `/api/admin/interpreter` | Alterna em runtime o motor ativo (`gemini`, `json_only`, etc.) |
-| `GET` | `/api/admin/config?filename=...` | Lê `portfolio.json` ou `portfolio_data.json` |
-| `POST` | `/api/admin/config` | Valida via Pydantic estrito e grava atomicamente com auditoria CIM |
-| `POST` | `/api/admin/retention/purge` | Expurga registros de chat e telemetria anteriores a 90 dias (LGPD) |
+O teste de ponta a ponta usa Docker, uma porta em loopback e o Chromium do Playwright. Instale o Playwright em um ambiente de teste separado, execute `python -m playwright install chromium` e depois `python tests/smoke.py` na raiz. Ele cria e encerra a própria stack com arquivos sintéticos. As credenciais do site não são necessárias.
 
----
+As dependências diretas de Python estão em `backend/requirements.in`. Para atualizar, use `uv pip compile --upgrade --universal --python-version 3.12 --generate-hashes backend/requirements.in -o backend/requirements.txt`, revise o diff e reconstrua as imagens. Ao atualizar as imagens base, revise tag e digest em conjunto e repita a suíte.
 
-## 10. Matriz de Segurança e Conformidade
+## Contato
 
-| Domínio | Mecanismo Implementado | Referência / Norma |
-|---|---|---|
-| **Borda e Anti-DDoS** | Cloudflare Tunnel sem portas públicas expostas no host | Cloudflare Zero Trust |
-| **Proteção Anti-Bot** | Cloudflare Turnstile validado server-side no login administrativo | OWASP Automated Threats (OAT-009) |
-| **Sessão Administrativa** | Cookie `HttpOnly` + `Secure` + `SameSite=Lax` restrito a `/api/admin` | OWASP Session Management |
-| **Mitigação de Timing** | Comparação constante via `hmac.compare_digest` + hash `bcrypt` | OWASP Timing Attacks |
-| **Proteção de Origem** | Leitura de `CF-Connecting-IP` restrita a CIDRs em `TRUSTED_PROXIES` | Anti-IP Spoofing |
-| **Controle de Abuso** | Rate Limiting Sliding Window (5 req/min login, 10 req/min chat) | OWASP Anti-Brute Force |
-| **Headers HTTP** | CSP `default-src 'none'` na API, HSTS, `X-Frame-Options: DENY` | OWASP Secure Headers |
-| **Privacidade de Dados** | Redação recursiva de PII (CPF, e-mail, Bearer, JWT, bcrypt) nos logs | LGPD Art. 6º, III (Minimização) |
-| **Rastreabilidade** | Correlação ponta a ponta via `X-Trace-ID` (UUID4 + `contextvars`) | ISO 27001 A.12.4 |
-| **Auditoria de Mudança** | Eventos `audit.file_write` padronizados em toda gravação administrativa | ITIL Change Management |
-| **Ciclo de Vida de Dados** | Expurgo atômico de registros acima da janela de 90 dias | LGPD Descarte Seguro |
-| **Integridade de Disco** | Escrita atômica (`NamedTemporaryFile` + `fsync` + `0664` + `replace`) | Proteção contra corrupção |
-| **Isolamento de SO** | Backend não-root alinhado por `PUID:PGID` (`1000:1000`) e Nginx `read_only` | CIS Docker Benchmark |
-
----
-
-## 11. Contato e Links Oficiais
-
-- **Portfólio Oficial:** [https://christiansousa.dev](https://christiansousa.dev)
-- **LinkedIn:** [linkedin.com/in/christiansousasilva](https://www.linkedin.com/in/christiansousasilva/)
-- **GitHub:** [github.com/christiansousadev](https://github.com/christiansousadev)
-- **E-mail:** [christiansousadev@gmail.com](mailto:christiansousadev@gmail.com)
+[Portfólio de Christian Sousa](https://christiansousa.dev) · [LinkedIn](https://www.linkedin.com/in/christiansousasilva/) · [GitHub](https://github.com/christiansousadev) · [E-mail](mailto:christiansousadev@gmail.com)

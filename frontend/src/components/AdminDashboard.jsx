@@ -1,12 +1,12 @@
+import TurnstileWidget from "./TurnstileWidget";
+import useDialogFocus from "../hooks/useDialogFocus";
 // frontend/src/components/AdminDashboard.jsx
 
 import { useState, useEffect, useRef } from "react";
 import {
   AnimatePresence,
   LayoutGroup,
-  animate,
   motion,
-  useReducedMotion,
 } from "framer-motion";
 import {
   Activity,
@@ -24,16 +24,16 @@ import {
   Moon,
   Phone,
   Save,
-  Search,
   Sun,
   Trash2,
   UserRound,
   X,
 } from "lucide-react";
+import AdminTelemetry from "./AdminTelemetry";
 import JsonEditor from "./JsonEditor";
 import useContentStore, { CONTENT_FILE, RAG_FILE } from "../hooks/useContentStore";
-import { adminFetch, downloadJson } from "../utils/adminApi";
-import { EASE_OUT, SPRING_INDICATOR, trackSpotlight } from "../utils/motion";
+import { adminFetch, downloadJson, providerName } from "../utils/adminApi";
+import { EASE_OUT, SPRING_INDICATOR } from "../utils/motion";
 
 // Navegação única do console: telemetria, cada seção do portfólio e a base RAG
 const ADMIN_SECTIONS = [
@@ -65,216 +65,6 @@ const panelTransition = {
   exit: { opacity: 0, y: -6, transition: { duration: 0.18, ease: EASE_OUT } },
 };
 
-const kpiContainer = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.06 } },
-};
-
-const kpiItem = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE_OUT } },
-};
-
-// Contagem animada dos KPIs a partir do último valor exibido
-const AnimatedNumber = ({ value }) => {
-  const prefersReducedMotion = useReducedMotion();
-  const target = Number(value) || 0;
-  const [display, setDisplay] = useState(prefersReducedMotion ? target : 0);
-  const lastValueRef = useRef(0);
-
-  useEffect(() => {
-    if (prefersReducedMotion) {
-      setDisplay(target);
-      lastValueRef.current = target;
-      return undefined;
-    }
-    const controls = animate(lastValueRef.current, target, {
-      duration: 0.9,
-      ease: EASE_OUT,
-      onUpdate: (latest) => {
-        lastValueRef.current = latest;
-        setDisplay(Math.round(latest));
-      },
-    });
-    return () => controls.stop();
-  }, [target, prefersReducedMotion]);
-
-  return <>{display.toLocaleString("pt-BR")}</>;
-};
-
-const formatTimestamp = (iso) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-
-  const today = new Date();
-  const sameDay =
-    d.getFullYear() === today.getFullYear() &&
-    d.getMonth() === today.getMonth() &&
-    d.getDate() === today.getDate();
-
-  return sameDay
-    ? d.toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-    : d.toLocaleString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-};
-
-const rowKey = (record, idx) => record?.trace_id ?? `row-${idx}`;
-
-// Widget isolado do Cloudflare Turnstile (container sem filhos React)
-const TurnstileWidget = ({ onVerify, onExpire, resetSignal }) => {
-  const containerRef = useRef(null);
-  const widgetIdRef = useRef(null);
-  const onVerifyRef = useRef(onVerify);
-  const onExpireRef = useRef(onExpire);
-  onVerifyRef.current = onVerify;
-  onExpireRef.current = onExpire;
-
-  const [loadError, setLoadError] = useState("");
-  const [isInitializing, setIsInitializing] = useState(true);
-
-  useEffect(() => {
-    let intervalId = null;
-    let isCancelled = false;
-
-    const obtainSiteKeyAndRender = async () => {
-      let siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || "";
-      if (!siteKey) {
-        try {
-          const res = await fetch("/api/admin/turnstile-key");
-          if (res.ok) {
-            const data = await res.json();
-            siteKey = data.site_key || "";
-          }
-        } catch {
-          // ignora
-        }
-      }
-
-      if (isCancelled) return;
-
-      if (!siteKey) {
-        setIsInitializing(false);
-        onVerifyRef.current("bypass_dev");
-        return;
-      }
-
-      const renderWidget = () => {
-        if (isCancelled || !containerRef.current) return;
-        if (widgetIdRef.current) return;
-        if (!window.turnstile) return;
-
-        try {
-          containerRef.current.innerHTML = "";
-          widgetIdRef.current = window.turnstile.render(containerRef.current, {
-            sitekey: siteKey,
-            theme: "dark",
-            size: "normal",
-            callback: (token) => {
-              if (!isCancelled) {
-                onVerifyRef.current(token);
-                setIsInitializing(false);
-              }
-            },
-            "expired-callback": () => {
-              if (!isCancelled) onExpireRef.current();
-            },
-            "error-callback": (errorCode) => {
-              console.warn("Turnstile error-callback:", errorCode);
-              if (!isCancelled) {
-                onExpireRef.current();
-                setIsInitializing(false);
-                setLoadError(
-                  `Verificação Turnstile indisponível (${errorCode || "erro"}). Confira o domínio autorizado.`
-                );
-              }
-            },
-          });
-          setIsInitializing(false);
-        } catch (err) {
-          console.warn("Falha ao inicializar Turnstile:", err);
-          if (!isCancelled) setIsInitializing(false);
-        }
-      };
-
-      if (window.turnstile) {
-        renderWidget();
-      } else {
-        intervalId = setInterval(() => {
-          if (window.turnstile && containerRef.current) {
-            clearInterval(intervalId);
-            intervalId = null;
-            renderWidget();
-          }
-        }, 120);
-      }
-    };
-
-    if (!document.querySelector('script[src*="turnstile"]')) {
-      const script = document.createElement("script");
-      script.src =
-        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-      script.async = true;
-      script.defer = true;
-      script.onload = () => obtainSiteKeyAndRender();
-      script.onerror = () => {
-        if (!isCancelled) {
-          setIsInitializing(false);
-          setLoadError(
-            "Não foi possível carregar o script do Cloudflare Turnstile."
-          );
-        }
-      };
-      document.head.appendChild(script);
-    } else {
-      obtainSiteKeyAndRender();
-    }
-
-    return () => {
-      isCancelled = true;
-      if (intervalId) clearInterval(intervalId);
-      if (widgetIdRef.current && window.turnstile) {
-        try {
-          window.turnstile.remove(widgetIdRef.current);
-        } catch {
-          // ignora
-        }
-        widgetIdRef.current = null;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
-      try {
-        window.turnstile.reset(widgetIdRef.current);
-      } catch {
-        // ignora
-      }
-    }
-  }, [resetSignal]);
-
-  return (
-    <div className="turnstile-wrap">
-      {isInitializing && !loadError && (
-        <div className="turnstile-loading">
-          <span>Carregando verificação de segurança...</span>
-        </div>
-      )}
-      <div ref={containerRef} className="turnstile-slot" />
-      {loadError && <p className="turnstile-error">{loadError}</p>}
-    </div>
-  );
-};
-
 export default function AdminDashboard({ theme = "dark", setTheme }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -285,12 +75,21 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
   const [activeTab, setActiveTab] = useState("stats");
   const [logs, setLogs] = useState([]);
   const [error, setError] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [onlySlaBreaches, setOnlySlaBreaches] = useState(false);
+  const [logFilters, setLogFilters] = useState({ query: "", onlySlaBreaches: false });
   const [isPurgeModalOpen, setIsPurgeModalOpen] = useState(false);
   const [purgeResult, setPurgeResult] = useState(null);
   const [isPurging, setIsPurging] = useState(false);
-  const [activeInterpreter, setActiveInterpreter] = useState("gemini");
+  const [activeInterpreter, setActiveInterpreter] = useState("json_only");
+  const [pageOffset, setPageOffset] = useState(0);
+  const [logTotal, setLogTotal] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [dashboardError, setDashboardError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+  const purgeTrigger = useRef(null);
+  const purgeRef = useDialogFocus(isPurgeModalOpen, () => {
+    if (!isPurging) setIsPurgeModalOpen(false);
+  }, purgeTrigger);
   const [interpreterStatus, setInterpreterStatus] = useState(null);
   const [isChangingInterpreter, setIsChangingInterpreter] = useState(false);
   const [editLang, setEditLang] = useState("pt");
@@ -307,20 +106,16 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
     recent_events: [],
   });
 
-  useEffect(() => {
-    (async () => {
-      await fetchData({ silent: true });
-      setBootChecked(true);
-    })();
-  }, []);
-
-  const handleLogin = async () => {
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    if (loggingIn) return;
     setError("");
     if (!turnstileToken) {
       setError("Conclua a verificação de segurança antes de entrar.");
       return;
     }
     try {
+      setLoggingIn(true);
       const res = await adminFetch("/api/admin/login", {
         method: "POST",
         body: JSON.stringify({
@@ -345,13 +140,16 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       setError(e.message);
       setTurnstileToken("");
       setResetTurnstileSignal((prev) => prev + 1);
+    } finally {
+      setLoggingIn(false);
     }
   };
 
-  const fetchData = async ({ silent = false } = {}) => {
+  const fetchData = async ({ offset = 0 } = {}) => {
+    setRefreshing(true);
     try {
       const [logsRes, statsRes] = await Promise.all([
-        adminFetch("/api/admin/logs"),
+        adminFetch("/api/admin/logs?limit=100&offset=" + offset),
         adminFetch("/api/admin/stats"),
       ]);
 
@@ -370,16 +168,25 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       const logsData = await logsRes.json();
       const statsData = await statsRes.json();
       setLogs(logsData.logs || []);
+      setPageOffset(logsData.offset || 0);
+      setLogTotal(logsData.total || 0);
+      setUpdatedAt(new Date().toISOString());
+      setDashboardError("");
       setStats(statsData);
       if (statsData.active_interpreter) {
         setActiveInterpreter(statsData.active_interpreter);
       }
       setIsLogged(true);
     } catch (e) {
-      if (!silent) console.error("erro ao carregar kpis:", e);
-      setIsLogged(false);
+      setDashboardError(e.message);
+    } finally {
+      setRefreshing(false);
     }
   };
+
+  useEffect(() => {
+    fetchData().finally(() => setBootChecked(true));
+  }, []);
 
   const changeInterpreter = async (provider) => {
     setIsChangingInterpreter(true);
@@ -401,7 +208,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       setActiveInterpreter(updated);
       setInterpreterStatus({
         type: "ok",
-        text: `Ativo: ${updated === "gemini" ? "Gemini 1.5 Flash" : "JSON Local"}`,
+        text: `Ativo: ${providerName(updated)}`,
       });
       setTimeout(() => setInterpreterStatus(null), 3500);
     } catch (e) {
@@ -417,10 +224,13 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
   };
 
   const handleLogout = async () => {
+    if (content.isDirty && !window.confirm("Descartar as alterações pendentes e sair?")) return;
     try {
-      await adminFetch("/api/admin/logout", { method: "POST" });
+      const result = await adminFetch("/api/admin/logout", { method: "POST" });
+      if (!result.ok) throw new Error("Falha ao encerrar a sessão.");
     } catch (e) {
-      console.warn("falha ao notificar logout no servidor", e);
+      setDashboardError(e.message);
+      return;
     }
     setIsLogged(false);
     window.location.href = "/";
@@ -431,7 +241,9 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       {
         sistema: "Portfólio Christian Sousa - Relatório de Auditoria",
         gerado_em: new Date().toISOString(),
-        padrao_conformidade: "ISO 27001 A.12.4 / LGPD Art. 6",
+        medido_em: updatedAt,
+        retencao_dias: 90,
+        recorte: { total_dialogos: logTotal, primeiro_indice: pageOffset, registros_de_chat: logs.length, eventos_recentes: stats.recent_events?.length },
         metricas: stats,
         historico_chat: logs,
       },
@@ -455,17 +267,6 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
       setIsPurging(false);
     }
   };
-
-  const filteredLogs = logs.filter((log) => {
-    const matchesSearch =
-      !searchQuery ||
-      log.user_prompt?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.ai_response?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.trace_id?.toLowerCase().includes(searchQuery.toLowerCase());
-
-    const matchesSla = !onlySlaBreaches || log.response_time_ms > 2000;
-    return matchesSearch && matchesSla;
-  });
 
   if (!bootChecked) {
     return (
@@ -491,13 +292,13 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
             </p>
           </div>
 
-          <div className="login-fields">
+          <form id="login-form" className="login-fields" onSubmit={handleLogin}>
             <label className="field-group" htmlFor="admin-username">
               <span className="field-label">Usuário</span>
               <input
                 id="admin-username"
                 name="username"
-                type="text"
+                type="text" required
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -515,14 +316,14 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleLogin()}
+                required
                 placeholder="••••••••"
                 className="form-input"
               />
             </label>
-          </div>
+          </form>
 
-          <TurnstileWidget
+          <TurnstileWidget theme={theme}
             onVerify={(token) => {
               setTurnstileToken(token);
               setError("");
@@ -532,10 +333,10 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
           />
 
           <button
-            type="button"
+            type="submit"
+            form="login-form"
             className="btn-primary btn-primary--full"
-            onClick={handleLogin}
-            disabled={!turnstileToken}
+            disabled={!turnstileToken || loggingIn}
           >
             Entrar no console
           </button>
@@ -567,7 +368,6 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
     );
   }
 
-  const slaHealthy = (stats.avg_response_ms || 0) <= 2000;
   const isContentSection = activeTab !== "stats" && activeTab !== "rag" && activeTab !== "contact";
   const activeFile = activeTab === "rag" ? RAG_FILE : CONTENT_FILE;
   const localeDoc = content.docs[CONTENT_FILE]?.[editLang];
@@ -582,6 +382,10 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
   return (
     <div className="admin-page notranslate" translate="no">
       <div className="admin-container">
+        {content.loadError && <button className="btn-secondary" type="button" onClick={content.retryLoad}>
+          Recarregar arquivos do editor
+        </button>}
+        {dashboardError && <p role="alert" className="error-text">{dashboardError}</p>}
         <header className="admin-header">
           <div>
             <div className="admin-breadcrumb">
@@ -612,13 +416,13 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
               title="Exportar relatório de auditoria em JSON"
             >
               <Download size={14} />
-              <span>Exportar auditoria</span>
+              <span>Exportar página</span>
             </button>
 
             <button
               type="button"
               className="btn-secondary btn-sm btn-secondary--danger"
-              onClick={() => setIsPurgeModalOpen(true)}
+              ref={purgeTrigger} onClick={() => setIsPurgeModalOpen(true)}
               title="Limpar logs e registros anteriores a 90 dias (LGPD)"
             >
               <Trash2 size={14} />
@@ -685,7 +489,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
                   aria-label="Idioma do conteúdo em edição"
                 >
                   <LayoutGroup id="admin-edit-lang">
-                    {EDIT_LANGS.map((opt) => {
+                    {EDIT_LANGS.filter((opt) => Boolean(content.docs[CONTENT_FILE]?.[opt.id])).map((opt) => {
                       const isActive = editLang === opt.id;
                       return (
                         <button
@@ -780,184 +584,22 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
         <AnimatePresence mode="wait" initial={false}>
           {activeTab === "stats" ? (
             <motion.div key="stats" {...panelTransition}>
-              <motion.section
-                className="kpi-strip"
-                aria-label="Indicadores operacionais"
-                initial="hidden"
-                animate="show"
-                variants={kpiContainer}
-              >
-                <motion.div className="kpi-cell spotlight" variants={kpiItem} onPointerMove={trackSpotlight}>
-                  <span className="kpi-label">Diálogos processados</span>
-                  <div className="kpi-metric-row">
-                    <span className="kpi-number">
-                      <AnimatedNumber value={stats.total_chats} />
-                    </span>
-                    <span className="kpi-unit">msgs</span>
-                  </div>
-                  <span className="kpi-sub">Janela de retenção: 90 dias</span>
-                </motion.div>
-
-                <motion.div className="kpi-cell spotlight" variants={kpiItem} onPointerMove={trackSpotlight}>
-                  <span className="kpi-label">Visualizações de página</span>
-                  <div className="kpi-metric-row">
-                    <span className="kpi-number">
-                      <AnimatedNumber value={stats.total_views} />
-                    </span>
-                    <span className="kpi-unit">views</span>
-                  </div>
-                  <span className="kpi-sub">Eventos page_view registrados</span>
-                </motion.div>
-
-                <motion.div className="kpi-cell spotlight" variants={kpiItem} onPointerMove={trackSpotlight}>
-                  <span className="kpi-label">Latência média do chat</span>
-                  <div className="kpi-metric-row">
-                    <span className="kpi-number">
-                      <AnimatedNumber value={stats.avg_response_ms} />
-                    </span>
-                    <span className="kpi-unit">ms</span>
-                  </div>
-                  <span className={`kpi-sub ${slaHealthy ? "kpi-sub--ok" : "kpi-sub--warn"}`}>
-                    {slaHealthy ? "Dentro do SLA (< 2.000 ms)" : "Acima do SLA (> 2.000 ms)"}
-                  </span>
-                </motion.div>
-
-                <motion.div
-                  className="kpi-cell kpi-cell--control spotlight"
-                  variants={kpiItem}
-                  onPointerMove={trackSpotlight}
-                >
-                  <label htmlFor="interpreter-select" className="kpi-label">
-                    Motor de resposta (Runtime)
-                  </label>
-                  <select
-                    id="interpreter-select"
-                    className="provider-select"
-                    value={activeInterpreter}
-                    disabled={isChangingInterpreter}
-                    onChange={(e) => changeInterpreter(e.target.value)}
-                  >
-                    <option value="gemini">Gemini 1.5 Flash (RAG)</option>
-                    <option value="json_only">JSON Determinístico (Local)</option>
-                  </select>
-                  <span
-                    className={`kpi-sub ${
-                      interpreterStatus?.type === "ok"
-                        ? "kpi-sub--ok"
-                        : interpreterStatus?.type === "err"
-                        ? "kpi-sub--warn"
-                        : ""
-                    }`}
-                  >
-                    {interpreterStatus
-                      ? interpreterStatus.text
-                      : activeInterpreter === "gemini"
-                      ? "Inferência com recorte semântico"
-                      : "Custo zero de tokens"}
-                  </span>
-                </motion.div>
-              </motion.section>
-
-              <div className="dashboard-columns">
-                <section className="dashboard-panel">
-                  <div className="panel-head">
-                    <h2 className="panel-title">
-                      Histórico de diálogos
-                      <span className="panel-count">{filteredLogs.length}</span>
-                    </h2>
-
-                    <div className="panel-controls">
-                      <div className="search-field">
-                        <Search size={14} className="search-field-icon" />
-                        <input
-                          type="text"
-                          placeholder="Filtrar pergunta ou trace..."
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          className="search-input"
-                        />
-                      </div>
-
-                      <label className="sla-toggle">
-                        <input
-                          type="checkbox"
-                          checked={onlySlaBreaches}
-                          onChange={(e) => setOnlySlaBreaches(e.target.checked)}
-                        />
-                        <span>SLA &gt; 2s</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="surface-card data-panel table-scroll">
-                    <table className="logs-table">
-                      <thead>
-                        <tr>
-                          <th>Pergunta / Metadados</th>
-                          <th className="logs-table-col-sla">Latência</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredLogs.length === 0 ? (
-                          <tr>
-                            <td colSpan={2} className="logs-empty-cell">
-                              Nenhum diálogo corresponde ao filtro atual.
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredLogs.map((log, idx) => (
-                            <tr key={rowKey(log, idx)}>
-                              <td>
-                                <div className="log-question">{log.user_prompt}</div>
-                                <div className="log-meta">
-                                  {formatTimestamp(log.timestamp)} · {log.source} · trace {log.trace_id?.slice(0, 8)}
-                                </div>
-                              </td>
-                              <td>
-                                <span
-                                  className={`sla-badge ${
-                                    log.response_time_ms > 2000
-                                      ? "sla-badge--bad"
-                                      : "sla-badge--good"
-                                  }`}
-                                >
-                                  {log.response_time_ms} ms
-                                </span>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-
-                <section className="dashboard-panel">
-                  <div className="panel-head">
-                    <h2 className="panel-title">
-                      Acessos recentes
-                      <span className="panel-count">{stats.recent_events?.length || 0}</span>
-                    </h2>
-                  </div>
-                  <div className="surface-card data-panel telemetry-panel">
-                    {stats.recent_events?.length ? (
-                      stats.recent_events.map((ev, idx) => (
-                        <div key={rowKey(ev, idx)} className="telemetry-item">
-                          <div className="telemetry-row-top">
-                            <span className="telemetry-event">{ev.event_type}</span>
-                            <span className="telemetry-path">{ev.page_path}</span>
-                          </div>
-                          <span className="telemetry-meta">
-                            {formatTimestamp(ev.timestamp)} · {ev.client_ip || "proxy"}
-                          </span>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="telemetry-empty">Nenhum acesso registrado.</p>
-                    )}
-                  </div>
-                </section>
-              </div>
+              <AdminTelemetry
+                stats={stats}
+                logs={logs}
+                filters={logFilters}
+                onFiltersChange={setLogFilters}
+                interpreter={{
+                  active: activeInterpreter,
+                  changing: isChangingInterpreter,
+                  status: interpreterStatus,
+                }}
+                onInterpreterChange={changeInterpreter}
+                pagination={{ offset: pageOffset, total: logTotal }}
+                onPageChange={(offset) => fetchData({ offset })}
+                refreshing={refreshing}
+                updatedAt={updatedAt}
+              />
             </motion.div>
           ) : (
             <motion.div key={panelKey} {...panelTransition}>
@@ -987,7 +629,7 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
           >
             <motion.div
               className="surface-card purge-modal"
-              role="dialog"
+              role="dialog" ref={purgeRef} tabIndex={-1} aria-labelledby="purge-title"
               aria-modal="true"
               onClick={(e) => e.stopPropagation()}
               initial={{ opacity: 0, y: 18, scale: 0.97 }}
@@ -1001,12 +643,11 @@ export default function AdminDashboard({ theme = "dark", setTheme }) {
             >
               <div className="purge-modal-head">
                 <AlertTriangle size={20} />
-                <h3>Limpar logs anteriores a 90 dias (LGPD)</h3>
+                <h3 id="purge-title">Limpar registros anteriores a 90 dias</h3>
               </div>
 
               <p className="purge-modal-text">
-                Remove permanentemente registros de <code>chat_logs.jsonl</code> e{" "}
-                <code>analytics.jsonl</code> anteriores a <strong>90 dias</strong> (Art. 6º, III da LGPD).
+                Remove permanentemente métricas de chat e de visitas anteriores a 90 dias.
               </p>
 
               {purgeResult && !purgeResult.error && (

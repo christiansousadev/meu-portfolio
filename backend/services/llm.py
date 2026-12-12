@@ -1,203 +1,185 @@
-"""camada de orquestracao de provedores llm e busca local em json."""
+"""Respostas bilíngues usando a vitrine publicada e o contexto editorial."""
 
+import asyncio
 import json
 import logging
+import re
+import unicodedata
 
-import google.generativeai as genai
+import httpx
 
 from core.config import settings
 
-if settings.gemini_api_key:
-    genai.configure(api_key=settings.gemini_api_key)
-else:
-    logging.warning("GEMINI_API_KEY nao encontrada; provider gemini ficara indisponivel")
+_WORDS = {
+    "contact": {"contato", "contatos", "contact", "touch", "email", "telefone", "phone", "whatsapp", "telegram", "linkedin", "github", "falar", "celular", "reach"},
+    "certificates": {"certificacao", "certificacoes", "certification", "certifications", "credentials", "credenciais", "credential", "certificates"},
+    "governance": {"governanca", "governance", "itil", "lgpd", "iso", "auditoria", "audit"},
+    "projects": {"projeto", "projetos", "project", "projects", "portfolio", "trabalhos"},
+    "skills": {"habilidade", "habilidades", "skill", "skills", "tecnologia", "tecnologias", "technology", "technologies", "stack", "ferramentas", "tools"},
+    "experience": {"experiencia", "experiencias", "experience", "carreira", "career", "trabalhou", "companies", "empresa", "empresas", "work", "history"},
+    "profile": {"perfil", "profile", "resumo", "background", "biografia", "biography", "curriculo", "resume", "quem", "who"},
+    "greeting": {"oi", "ola", "hello", "hi", "hey"},
+}
+_LABELS = {
+    "pt": {
+        "fallback": "Posso consultar os projetos, a experiência, as competências e os contatos publicados. Sobre qual assunto você gostaria de saber?",
+        "unavailable": "O serviço de IA está temporariamente indisponível. Ainda posso consultar os projetos, a experiência e os contatos publicados.",
+        "projects": "Projetos publicados", "undated": "Os projetos publicados não informam datas para identificar o mais recente.",
+        "skills": "Tecnologias e competências", "certificates": "Credenciais publicadas",
+        "governance": "Experiência e formação em governança", "experience": "Experiência publicada",
+        "contact": "Contatos publicados", "greeting": "Olá! Posso ajudar com informações do portfólio.",
+        "empty": "O portfólio ainda não tem informações publicadas nesta seção.",
+    },
+    "en": {
+        "fallback": "I can help with the published projects, experience, skills and contact details. Which would you like to explore?",
+        "unavailable": "The AI service is temporarily unavailable. I can still help with the published projects, experience and contact details.",
+        "projects": "Published projects", "undated": "The published projects have no dates to identify the most recent one.",
+        "skills": "Technologies and skills", "certificates": "Published credentials",
+        "governance": "Governance experience and credentials", "experience": "Published work experience",
+        "contact": "Published contact details", "greeting": "Hello! I can help with information from the portfolio.",
+        "empty": "This section has no published information yet.",
+    },
+}
+_PROVIDER_SLOTS = asyncio.Semaphore(3)
 
 
-# CARREGA O CONTEXTO BRUTO DO ARQUIVO JSON
-def load_portfolio_context() -> dict:
-    try:
-        if not settings.portfolio_data_path.exists():
-            example_path = settings.portfolio_data_path.with_name(f"{settings.portfolio_data_path.name}.example")
-            if example_path.exists():
-                settings.portfolio_data_path.write_text(example_path.read_text(encoding="utf-8"), encoding="utf-8")
-                logging.info(f"portfolio_data.json inicializado a partir de {example_path.name}")
-        return json.loads(settings.portfolio_data_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        logging.error(f"falha ao carregar o contexto json: {exc}")
-        return {}
+def _words(value):
+    normalized = unicodedata.normalize("NFKD", value.casefold())
+    plain = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    return set(re.findall(r"[a-z0-9]+", plain))
 
 
-# BUSCA LOCAL POR PALAVRA-CHAVE
-def search_json_answers(query: str, context: dict) -> str | None:
-    if not context:
+def fallback(lang, failed=False):
+    return _LABELS[lang]["unavailable" if failed else "fallback"]
+
+
+def local_answer(question, portfolio, lang):
+    copy = _LABELS[lang]
+    words = _words(question)
+    kind = next((key for key, triggers in _WORDS.items() if words & triggers), None)
+    locale = portfolio.get(lang) or portfolio["pt"]
+    projects = locale.get("proj", {}).get("items", [])
+    named_projects = []
+    for project in projects:
+        name_words = _words(project["name"])
+        if name_words and name_words <= words:
+            named_projects.append(project)
+    if named_projects or ("github" in words and words & _WORDS["projects"]):
+        kind = "projects"
+    if not kind:
+        if question.strip().casefold() in {"bom dia", "boa tarde", "boa noite", "good morning", "good evening"}:
+            return copy["greeting"]
         return None
-    q = query.lower()
-
-    if any(g in q for g in ["oi", "olá", "bom dia", "boa tarde"]):
-        return (
-            f"Olá! Sou o assistente do {context['dados_pessoais']['nome']}. "
-            "Posso te falar sobre o perfil, habilidades, experiências ou projetos dele. "
-            "O que deseja saber?"
-        )
-    if any(p in q for p in ["quem é", "perfil", "sobre", "resumo"]):
-        return (
-            f"{context['dados_pessoais']['perfil']} "
-            f"Ele está localizado em {context['dados_pessoais']['localizacao']}."
-        )
-    if any(c in q for c in ["contato", "email", "linkedin", "github", "falar", "telefone", "whatsapp", "celular", "telegram", "número", "numero"]):
-        contatos = context.get("contatos", {})
-        partes = []
-        if contatos.get("linkedin"):
-            partes.append(f"LinkedIn ({contatos['linkedin']})")
-        if contatos.get("github"):
-            partes.append(f"GitHub ({contatos['github']})")
-        if contatos.get("email"):
-            partes.append(f"e-mail ({contatos['email']})")
-        if contatos.get("telefone"):
-            partes.append(f"WhatsApp/Telefone ({contatos['telefone']})")
-        if contatos.get("telegram"):
-            tg = contatos["telegram"]
-            tg_fmt = tg if tg.startswith(("@", "http")) else f"@{tg}"
-            partes.append(f"Telegram ({tg_fmt})")
-        if partes:
-            return f"Você pode entrar em contato com o Christian via: {', '.join(partes)}."
-        return "Você pode usar o botão 'Entrar em contato' no topo da página para falar com o Christian."
-    if any(s in q for s in ["habilidade", "skill", "tecnologia", "conhece", "stack", "ferramenta"]):
-        skills = "\n- ".join(context["habilidades_tecnicas"])
-        return f"As principais habilidades técnicas do Christian são:\n- {skills}"
-    if any(proj in q for proj in ["projeto", "portfólio", "portfolio", "feito", "trabalhos"]):
-        items = "\n- ".join(f"**{p['nome']}**: {p['descricao']}" for p in context["projetos_destaque"])
-        return (
-            f"Aqui estão os projetos de destaque do Christian:\n{items}\n\n"
-            f"Você também pode acessar o portfólio web completo em: {context['contatos']['portfolio_web']}"
-        )
-    if any(e in q for e in ["experiência", "trabalhou", "empresa", "carreira", "vaga"]):
-        exp = "\n- ".join(f"**{e['empresa']}**: {e['resumo_tecnico']}" for e in context["experiencias_profissionais"])
-        return f"O Christian possui uma trajetória sólida em empresas como:\n{exp}"
-    if any(cert in q for cert in ["certifica", "certificação", "certificações", "credencial", "itil", "iso"]):
-        gov = "\n- ".join(context["governanca_e_processos"])
-        return (
-            f"O Christian possui sólida formação e credenciais com foco em Governança de TI e Arquitetura:\n- {gov}\n\n"
-            "Ele é certificado em **ITIL® 4 Foundation in IT Service Management**, especialista em conformidade **ISO/IEC 27001 & LGPD**, "
-            "além de arquitetura de microsserviços com **Python, FastAPI e Docker**."
-        )
-    if "governança" in q or "processo" in q:
-        gov = "\n- ".join(context["governanca_e_processos"])
-        return f"Na área de Governança e Processos, o Christian foca em:\n- {gov}"
-
-    return None
+    if kind == "greeting":
+        return copy[kind]
+    certificates = [f"{c['name']} ({c['issuer']})" for c in locale.get("cert", {}).get("items", [])]
+    items = []
+    preface = ""
+    if lang == "en" and not portfolio.get("en"):
+        preface = "The portfolio is currently published in Portuguese.\n\n"
+    if kind == "projects":
+        for project in named_projects or projects:
+            item = f"{project['name']} — {project['desc']}"
+            if project.get("link"):
+                item += "\n" + project["link"]
+            items.append(item)
+        if items and words & {"recente", "recent", "latest", "newest", "ultimo"}:
+            preface += copy["undated"] + "\n\n"
+    elif kind == "experience":
+        items = [f"{e['role']} — {e['company']} ({e.get('time') or '—'})" for e in locale.get("exp", {}).get("items", [])]
+    elif kind == "skills":
+        items = locale.get("skills", {}).get("tags", [])
+    elif kind == "certificates":
+        items = certificates
+    elif kind == "governance":
+        candidates = locale.get("skills", {}).get("items", []) + certificates
+        items = [item for item in candidates if _words(item) & _WORDS["governance"]]
+    elif kind == "contact":
+        contacts = portfolio.get("contact", {})
+        for label, key in (("Email", "email"), ("LinkedIn", "linkedin"), ("GitHub", "github"), ("WhatsApp", "phone"), ("Telegram", "telegram")):
+            if contacts.get(key):
+                items.append(f"{label} — {contacts[key]}")
+    elif kind == "profile":
+        return preface + (locale.get("hero", {}).get("subtitle") or copy["empty"])
+    if not items:
+        return copy["empty"]
+    return preface + copy[kind] + "\n" + "\n".join(f"- {item}" for item in items)
 
 
-# MAPA INTENCAO -> SECAO DO CONTEXTO
-# centralizado para evitar drift entre o search local e o seletor focado.
-# cada tupla declara: keywords da intencao, chave do contexto a anexar
-_INTENT_KEYWORDS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("contato", "email", "linkedin", "github", "falar", "telefone", "whatsapp", "celular", "telegram", "número", "numero"), "contatos"),
-    (
-        ("habilidade", "skill", "tecnologia", "conhece", "stack", "ferramenta"),
-        "habilidades_tecnicas",
-    ),
-    (
-        ("experiência", "experiencia", "trabalhou", "empresa", "carreira", "vaga"),
-        "experiencias_profissionais",
-    ),
-    (
-        ("projeto", "portfólio", "portfolio", "feito", "trabalhos"),
-        "projetos_destaque",
-    ),
-    (
-        ("governança", "governanca", "processo", "itil", "iso", "cobit", "certifica", "certificacao", "certificação", "credencial"),
-        "governanca_e_processos",
-    ),
-)
+def _system_prompt(question, portfolio, factual, lang):
+    locale = portfolio.get(lang) or portfolio["pt"]
+    # Usa termos da pergunta para selecionar registros reais da vitrine. Dados
+    # repetidos do cadastro editorial não substituem projetos e contatos públicos.
+    words = {word for word in _words(question) if len(word) >= 3}
+    public_companies = {e["company"].casefold() for e in locale["exp"]["items"]}
+    public_projects = {p["name"].casefold() for p in locale["proj"]["items"]}
+    candidates = [
+        *locale["proj"]["items"], *locale["exp"]["items"], *locale.get("cert", {}).get("items", []),
+        *locale["skills"]["items"], *factual.get("governanca_e_processos", []),
+        *factual.get("habilidades_tecnicas", []),
+        *(e["resumo_tecnico"] for e in factual.get("experiencias_profissionais", [])
+          if e["empresa"].casefold() in public_companies),
+        *(p["descricao"] for p in factual.get("projetos_destaque", [])
+          if p["nome"].casefold() in public_projects),
+    ]
+    scored = []
+    for item in candidates:
+        summary = item if isinstance(item, str) else " ".join(str(value) for value in item.values())
+        score = len(words & _words(summary))
+        if score:
+            scored.append((score, summary[:1500]))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    context = {
+        "profile": locale["hero"]["subtitle"],
+        "skills": locale["skills"]["tags"],
+        "name": factual.get("dados_pessoais", {}).get("nome"),
+        "location": factual.get("dados_pessoais", {}).get("localizacao"),
+        "related": [summary for _, summary in scored[:4]],
+    }
+    instruction = "Answer in English." if lang == "en" else "Responda em português."
+    return "\n".join((
+        factual.get("instrucoes_ia", ""), instruction,
+        "Use only the published facts below. If information is missing, say so.",
+        json.dumps(context, ensure_ascii=False),
+    ))
 
 
-# RECORTE FOCADO DO CONTEXTO
-def build_focused_context(query: str, context: dict) -> dict:
-    """
-    seleciona somente as secoes do contexto relevantes para a query.
-
-    evita enviar o json inteiro ao llm: economiza tokens, melhora a
-    coerencia da resposta e reduz risco de exposicao de dados acessorios.
-    'dados_pessoais' acompanha sempre por ser leve e identificar o sujeito.
-    """
-    if not context:
-        return {}
-
-    q = (query or "").lower()
-    slices: dict = {}
-
-    # bloco identitario sempre presente para ancorar respostas em terceira pessoa
-    if "dados_pessoais" in context:
-        slices["dados_pessoais"] = context["dados_pessoais"]
-
-    matched_any = False
-    for keywords, ctx_key in _INTENT_KEYWORDS:
-        if any(k in q for k in keywords) and ctx_key in context:
-            slices[ctx_key] = context[ctx_key]
-            matched_any = True
-
-    # fallback para perguntas genericas: anexa contatos e habilidades
-    # mantendo o prompt pequeno mas util ao llm responder com utilidade
-    if not matched_any:
-        for fallback_key in ("contatos", "habilidades_tecnicas"):
-            if fallback_key in context and fallback_key not in slices:
-                slices[fallback_key] = context[fallback_key]
-
-    return slices
+class ProviderUnavailable(Exception):
+    pass
 
 
-# MONTAGEM DO SYSTEM PROMPT
-def build_system_prompt(context: dict, focused: dict) -> str:
-    """
-    une as instrucoes estaticas (context['instrucoes_ia']) com o recorte
-    focado serializado em json. mantemos o json compacto para o llm
-    parsear sem ruido visual desnecessario.
-    """
-    instrucoes = (context or {}).get(
-        "instrucoes_ia",
-        "Você é um assistente objetivo. Responda apenas com base nos dados fornecidos.",
-    )
-    payload = json.dumps(focused, ensure_ascii=False, separators=(",", ":"))
-    return (
-        f"{instrucoes}\n\n"
-        "Use exclusivamente o JSON abaixo como base factual. "
-        "Se a resposta exigir dado ausente, peça para o usuário contatar o Christian.\n"
-        f"DADOS: {payload}"
-    )
-
-
-# ROTEADOR DE PROVEDORES LLM
-def generate_llm_response(provider: str, prompt: str, system_context: str) -> str:
-    if provider == "json_only":
-        return (
-            "Sinto muito, só consigo responder perguntas específicas sobre os projetos, "
-            "contatos ou habilidades do Christian no momento."
-        )
-    if provider == "gemini":
-        if not settings.gemini_api_key:
-            logging.warning("tentativa de uso do gemini sem GEMINI_API_KEY")
-            return "O provedor Google Gemini ainda não possui uma chave GEMINI_API_KEY configurada no servidor."
-        try:
-            genai.configure(api_key=settings.gemini_api_key)
-            model = genai.GenerativeModel("gemini-1.5-flash", system_instruction=system_context)
-            res = model.generate_content(prompt)
-            return res.text if res.text else "Não foi possível gerar uma resposta com o modelo de IA."
-        except Exception as exc:
-            logging.error(f"falha na chamada ao Gemini API: {exc}")
-            return "Desculpe, tive uma instabilidade momentânea na conexão com o modelo de IA. Por favor, tente novamente em instantes."
-    if provider == "ollama":
-        import requests
-
-        if not settings.ollama_url:
-            return "Provedor Ollama nao esta configurado."
-        payload = {
-            "model": "llama3",
-            "prompt": f"{system_context}\n\nUser: {prompt}",
-            "stream": False,
-        }
-        res = requests.post(settings.ollama_url, json=payload, timeout=30)
-        return res.json().get("response", "")
-    if provider in {"openai", "deepseek"}:
-        return f"O provedor {provider} está configurado no .env, mas o SDK ainda não foi importado."
-    return "Provedor de IA não reconhecido ou não configurado."
+async def provider_answer(provider, question, portfolio, factual, lang):
+    prompt = _system_prompt(question, portfolio, factual, lang)
+    try:
+        # O prazo inclui espera por vaga, conexão e geração.
+        async with asyncio.timeout(30), _PROVIDER_SLOTS:
+            if provider == "gemini":
+                from google import genai
+                from google.genai import types
+                client = genai.Client(api_key=settings.gemini_api_key, http_options=types.HttpOptions(timeout=25_000))
+                try:
+                    async with client.aio as session:
+                        response = await session.models.generate_content(
+                            model=settings.gemini_model, contents=question,
+                            config=types.GenerateContentConfig(system_instruction=prompt, max_output_tokens=768),
+                        )
+                        answer = response.text
+                finally:
+                    client.close()
+            elif provider == "ollama":
+                async with httpx.AsyncClient(timeout=25, trust_env=False) as client:
+                    response = await client.post(settings.ollama_url, json={
+                        "model": settings.ollama_model, "system": prompt, "prompt": question,
+                        "stream": False, "options": {"num_predict": 768},
+                    })
+                    response.raise_for_status()
+                    answer = response.json().get("response")
+            else:
+                raise ProviderUnavailable()
+            if not isinstance(answer, str) or not answer.strip():
+                raise ProviderUnavailable()
+            return answer.strip()
+    except Exception as exc:
+        # Corpos e exceções do provedor podem incluir prompts e chaves.
+        logging.warning("Falha no provedor %s (%s)", provider, type(exc).__name__)
+        raise ProviderUnavailable() from None

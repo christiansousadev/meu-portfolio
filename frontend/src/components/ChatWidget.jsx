@@ -1,7 +1,7 @@
 // frontend/src/components/ChatWidget.jsx
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageSquare, X, Send, Trash2, Copy, Check } from "lucide-react";
+import { X, Send, Trash2, Copy, Check } from "lucide-react";
 
 const CHAT_COPY = {
   pt: {
@@ -17,7 +17,8 @@ const CHAT_COPY = {
     copy: "Copiar",
     open: "Abrir assistente",
     close: "Fechar assistente",
-    clear: "Limpar conversa",
+    privacy: "Registramos apenas métricas técnicas por até 90 dias. As perguntas podem ser enviadas ao provedor de IA configurado. O texto fica no histórico desta tela.",
+    clear: "Limpar esta tela",
     loading: "Consultando base...",
     send: "Enviar mensagem",
   },
@@ -34,15 +35,15 @@ const CHAT_COPY = {
     copy: "Copy",
     open: "Open assistant",
     close: "Close assistant",
-    clear: "Clear conversation",
+    privacy: "We keep technical metrics for up to 90 days. Questions may be sent to the configured AI provider. Conversation text stays in this screen’s history.",
+    clear: "Clear this screen",
     loading: "Searching the knowledge base...",
     send: "Send message",
   },
 };
 
-export default function ChatWidget({ data, lang = "pt" }) {
+export default function ChatWidget({ data, lang = "pt", isChatOpen, onClose }) {
   const copy = CHAT_COPY[lang] || CHAT_COPY.pt;
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -52,17 +53,26 @@ export default function ChatWidget({ data, lang = "pt" }) {
 
   useEffect(() => {
     if (!isChatOpen) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const body = messagesEndRef.current?.parentElement;
+    if (body) body.scrollTop = body.scrollHeight;
   }, [messages, loading, isChatOpen]);
 
+  const panel = useRef(null);
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && isChatOpen) {
-        setIsChatOpen(false);
-      }
+    if (!isChatOpen) return undefined;
+    const trigger = document.activeElement;
+    const element = panel.current;
+    element?.focus({ preventScroll: true });
+    const onEscape = (event) => {
+      if (event.key === "Escape" && !document.querySelector('[aria-modal="true"]')) close.current();
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("keydown", onEscape);
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, [isChatOpen]);
 
   const handleSend = async (overrideMessage = null) => {
@@ -79,14 +89,13 @@ export default function ChatWidget({ data, lang = "pt" }) {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: userMsg.content }),
+        body: JSON.stringify({ message: userMsg.content, lang }),
       });
 
-      if (!response.ok) {
-        throw new Error(`http error: ${response.status}`);
-      }
-
       const resData = await response.json();
+      if (typeof resData.reply !== "string" || (!response.ok && response.status !== 503)) {
+        throw new Error("Chat service is unavailable");
+      }
       setMessages((prev) => [...prev, { role: "ai", content: resData.reply }]);
     } catch (error) {
       console.error("[ChatWidget] falha na integracao com llm:", error.message);
@@ -124,11 +133,13 @@ export default function ChatWidget({ data, lang = "pt" }) {
     const segments = str.split(urlRegex);
 
     return segments.map((seg, sIdx) => {
-      if (seg.match(urlRegex)) {
+      if (/^https?:\/\//i.test(seg)) {
+        let link = seg.replace(/[.,;:!?]+$/, "");
+        while (link.endsWith(")") && (link.match(/\)/g) || []).length > (link.match(/\(/g) || []).length) {
+          link = link.slice(0, -1);
+        }
         return (
-          <a key={sIdx} href={seg} target="_blank" rel="noopener noreferrer">
-            {seg}
-          </a>
+          <span key={sIdx}><a href={link} target="_blank" rel="noopener noreferrer">{link}</a>{seg.slice(link.length)}</span>
         );
       }
 
@@ -203,16 +214,6 @@ export default function ChatWidget({ data, lang = "pt" }) {
 
   return (
     <>
-      <button
-        type="button"
-        aria-label={isChatOpen ? copy.close : copy.open}
-        aria-expanded={isChatOpen}
-        onClick={() => setIsChatOpen(!isChatOpen)}
-        className="chat-fab"
-      >
-        {isChatOpen ? <X size={20} /> : <MessageSquare size={20} />}
-      </button>
-
       <AnimatePresence>
         {isChatOpen && (
           <motion.div
@@ -221,7 +222,7 @@ export default function ChatWidget({ data, lang = "pt" }) {
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.18 }}
             className="surface-card chat-panel"
-            role="dialog"
+            id="chat-panel" ref={panel} tabIndex={-1} role="dialog"
             aria-label={data.title}
           >
             <div className="chat-panel-header">
@@ -236,6 +237,7 @@ export default function ChatWidget({ data, lang = "pt" }) {
                     type="button"
                     title={copy.clear}
                     aria-label={copy.clear}
+                    disabled={loading}
                     onClick={() => setMessages([])}
                     className="btn-icon"
                   >
@@ -245,7 +247,7 @@ export default function ChatWidget({ data, lang = "pt" }) {
                 <button
                   type="button"
                   aria-label={copy.close}
-                  onClick={() => setIsChatOpen(false)}
+                  onClick={onClose}
                   className="btn-icon"
                 >
                   <X size={18} />
@@ -259,6 +261,7 @@ export default function ChatWidget({ data, lang = "pt" }) {
                   <p className="chat-empty-text">
                     {copy.intro}
                   </p>
+                  <p className="chat-privacy">{copy.privacy}</p>
                   <div className="chat-suggestions">
                     {copy.suggestions.map((s, idx) => (
                       <button
@@ -296,6 +299,8 @@ export default function ChatWidget({ data, lang = "pt" }) {
             <div className="chat-footer">
               <textarea
                 id="chat-input"
+                aria-label={data.placeholder}
+                maxLength={2000}
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

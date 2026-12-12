@@ -1,7 +1,7 @@
 // frontend/src/components/Navbar.jsx
 import { useState, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Sun, Moon, Globe, Lock, Menu, X } from "lucide-react";
+import { Sun, Moon, Globe, Lock, Menu, MessageSquare, X } from "lucide-react";
 import { EASE_OUT, SPRING_INDICATOR } from "../utils/motion";
 
 const NAV_COPY = {
@@ -59,7 +59,7 @@ function LangToggle({ lang, onToggle, label }) {
   );
 }
 
-export default function Navbar({ t, theme, setTheme, lang, setLang }) {
+export default function Navbar({ t, theme, setTheme, lang, setLang, bilingual, chatOpen, onToggleChat }) {
   const nextLang = lang === "pt" ? "en" : "pt";
   const nextTheme = theme === "dark" ? "light" : "dark";
   const copy = NAV_COPY[lang] || NAV_COPY.pt;
@@ -103,7 +103,7 @@ export default function Navbar({ t, theme, setTheme, lang, setLang }) {
     { href: "#experience", label: t.nav.exp, id: "experience" },
     { href: "#projects", label: t.nav.proj, id: "projects" },
     { href: "#certifications", label: t.nav.certs || copy.certsFallback, id: "certifications" },
-  ];
+  ].filter((link) => link.id !== "certifications" || t.cert?.items?.length);
 
   const themeLabel = theme === "dark" ? copy.lightTheme : copy.darkTheme;
 
@@ -166,7 +166,7 @@ export default function Navbar({ t, theme, setTheme, lang, setLang }) {
           </nav>
 
           <div className="navbar-controls">
-            <LangToggle lang={lang} onToggle={() => setLang(nextLang)} label={copy.switchLang} />
+            {bilingual && <LangToggle lang={lang} onToggle={() => setLang(nextLang)} label={copy.switchLang} />}
 
             <button
               type="button"
@@ -194,6 +194,11 @@ export default function Navbar({ t, theme, setTheme, lang, setLang }) {
         </div>
 
         <div className="mobile-toggle">
+          <button type="button" className="btn-icon mobile-chat-toggle" aria-expanded={chatOpen}
+            aria-label={lang === "en" ? (chatOpen ? "Close assistant" : "Open assistant") : (chatOpen ? "Fechar assistente" : "Abrir assistente")}
+            onClick={() => { setMobileMenuOpen(false); onToggleChat(); }}>
+            <MessageSquare size={20} aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="btn-icon"
@@ -231,14 +236,14 @@ export default function Navbar({ t, theme, setTheme, lang, setLang }) {
               })}
 
               <div className="mobile-drawer-controls">
-                <LangToggle
+                {bilingual && <LangToggle
                   lang={lang}
                   onToggle={() => {
                     setLang(nextLang);
                     setMobileMenuOpen(false);
                   }}
                   label={copy.switchLang}
-                />
+                />}
                 <button
                   type="button"
                   className="btn-icon"

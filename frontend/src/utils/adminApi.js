@@ -1,5 +1,8 @@
 // frontend/src/utils/adminApi.js
 
+const PROVIDER_NAMES = { json_only: "JSON Determinístico (Local)", gemini: "Google Gemini", ollama: "Ollama" };
+export const providerName = (provider) => PROVIDER_NAMES[provider] || provider;
+
 // Todas as rotas administrativas usam o cookie HttpOnly da sessão
 export const adminFetch = (path, options = {}) =>
   fetch(path, {

@@ -1,5 +1,5 @@
 // frontend/src/components/Hero.jsx
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   AnimatePresence,
   motion,
@@ -55,7 +55,7 @@ const HERO_COPY = {
     resumeBtn: "Download do currículo",
     contactModalOpenLabel: "Abrir opções de contato",
     downloadResumeLabel: "Baixar Currículo de Christian Sousa em PDF",
-    terminalTitle: "stack — bash",
+    terminalTitle: "Demonstração",
     terminalLabel:
       "Terminal demonstrativo: stack técnica completa com Python, Node.js, TypeScript, React, Next.js, PostgreSQL, MySQL, Firebird, PHP, n8n, LGPD e Docker.",
     terminalTab: "Terminal",
@@ -106,7 +106,7 @@ const HERO_COPY = {
     resumeBtn: "Download Resume",
     contactModalOpenLabel: "Open contact options",
     downloadResumeLabel: "Download Christian Sousa Resume (PDF)",
-    terminalTitle: "stack — bash",
+    terminalTitle: "Demo",
     terminalLabel:
       "Demonstrative terminal: complete technical stack with Python, Node.js, TypeScript, React, Next.js, PostgreSQL, MySQL, Firebird, PHP, n8n, LGPD and Docker.",
     terminalTab: "Terminal",
@@ -273,7 +273,9 @@ function ProfileCard({ profile, avatarAlt, contacts }) {
       <div className="profile-card-header">
         <div className="profile-avatar-slot">
           <img
-            src="/images/hero_developer.png"
+            src="/images/profile-56.webp"
+            srcSet="/images/profile-56.webp 1x, /images/profile-112.webp 2x"
+            width="56" height="56"
             alt={avatarAlt}
             className="profile-avatar-img"
             loading="eager"
@@ -458,13 +460,29 @@ function PortraitFrame({ copy, contacts }) {
 }
 
 export default function Hero({ data, contact, lang = "pt" }) {
+  const contactTrigger = useRef(null);
   const [isContactOpen, setIsContactOpen] = useState(false);
   const copy = HERO_COPY[lang] || HERO_COPY.pt;
   const contacts = resolveContacts(contact, lang);
 
-  const resumeHref =
-    data.resumeUrl ||
-    (lang === "en" ? "/cv-christian-sousa-en.pdf" : "/curriculo-christian-sousa.pdf");
+  const [validResume, setValidResume] = useState("");
+  const resumeHref = data.resumeUrl?.trim() || "";
+  let resumeUrl;
+  try { resumeUrl = resumeHref ? new URL(resumeHref, window.location.origin) : null; } catch { resumeUrl = null; }
+  const localResume = resumeUrl?.origin === window.location.origin ? resumeUrl.href : "";
+  const externalResume = resumeUrl?.origin !== window.location.origin && resumeUrl?.protocol === "https:";
+  useEffect(() => {
+    if (!localResume) return undefined;
+    const controller = new AbortController();
+    fetch(localResume, { method: "HEAD", signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setValidResume(res.ok && /^application\/pdf\b/i.test(res.headers.get("content-type") || "") ? localResume : "");
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setValidResume(""); });
+    return () => controller.abort();
+  }, [localResume]);
   const resumeFilename =
     lang === "en" ? "Resume_Christian_Sousa.pdf" : "Curriculo_Christian_Sousa.pdf";
   const resumeBtnLabel =
@@ -508,6 +526,7 @@ export default function Hero({ data, contact, lang = "pt" }) {
             <motion.button
               type="button"
               className="btn-primary"
+              ref={contactTrigger}
               onClick={() => setIsContactOpen(true)}
               aria-label={copy.contactModalOpenLabel}
               whileTap={{ scale: 0.97 }}
@@ -516,7 +535,7 @@ export default function Hero({ data, contact, lang = "pt" }) {
               <span>{data.contactBtn || copy.contactBtn}</span>
             </motion.button>
 
-            <motion.a
+            {resumeHref && (externalResume || (localResume && validResume === localResume)) && <motion.a
               href={resumeHref}
               download={resumeFilename}
               className="btn-secondary btn-download-cv"
@@ -525,7 +544,7 @@ export default function Hero({ data, contact, lang = "pt" }) {
             >
               <Download size={16} aria-hidden="true" />
               <span>{resumeBtnLabel}</span>
-            </motion.a>
+            </motion.a>}
           </motion.div>
         </div>
 
@@ -552,7 +571,7 @@ export default function Hero({ data, contact, lang = "pt" }) {
         ))}
       </motion.dl>
 
-      <ContactModal
+      <ContactModal triggerRef={contactTrigger}
         isOpen={isContactOpen}
         onClose={() => setIsContactOpen(false)}
         lang={lang}

@@ -59,6 +59,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # setdefault preserva valores que rotas especificas tenham definido
         for header, value in _BASE_HEADERS.items():
             response.headers.setdefault(header, value)
+        response.headers.setdefault("Cache-Control", "no-store")
 
         # hsts so faz sentido sobre https; aplicar em dev sobre http
         # poderia "queimar" o navegador do desenvolvedor por meses

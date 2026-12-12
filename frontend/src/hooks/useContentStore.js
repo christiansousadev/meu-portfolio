@@ -27,8 +27,18 @@ export default function useContentStore({ enabled, onSessionLost }) {
   const [justSaved, setJustSaved] = useState(false);
   const [toast, setToast] = useState(null);
 
+  const [loadError, setLoadError] = useState(false);
+  const [reloadAttempt, setReloadAttempt] = useState(0);
+  const dirtyRef = useRef(dirtyFiles);
+  useEffect(() => { dirtyRef.current = dirtyFiles; }, [dirtyFiles]);
+  const version = useRef({});
+  const localRevision = useRef({});
+  const saving = useRef(false);
+  const flashTimer = useRef(null);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+
   const onSessionLostRef = useRef(onSessionLost);
-  onSessionLostRef.current = onSessionLost;
+  useEffect(() => { onSessionLostRef.current = onSessionLost; }, [onSessionLost]);
 
   const showToast = useCallback((type, message) => {
     setToast({ type, message, key: Date.now() });
@@ -55,18 +65,24 @@ export default function useContentStore({ enabled, onSessionLost }) {
               throw authError;
             }
             if (!res.ok) throw new Error(`http ${res.status}`);
-            return [file, await res.json()];
+            const etag = res.headers.get("ETag");
+            if (!etag) throw new Error("Versão do documento indisponível.");
+            return [file, await res.json(), etag];
           })
         );
         if (cancelled) return;
-        setDocs(Object.fromEntries(entries));
-        setDirtyFiles([]);
+        // A new login may arrive while the previous session still has a draft.
+        const refreshed = entries.filter(([file]) => !dirtyRef.current.includes(file));
+        for (const [file, , etag] of refreshed) version.current[file] = etag;
+        setDocs((current) => ({ ...current, ...Object.fromEntries(refreshed) }));
+        setLoadError(false);
       } catch (e) {
         if (cancelled) return;
         if (e.sessionLost) {
           onSessionLostRef.current?.();
           return;
         }
+        setLoadError(true);
         console.error("falha ao carregar arquivos de conteudo", e);
         showToast("error", "Não foi possível carregar os arquivos de configuração.");
       }
@@ -75,35 +91,50 @@ export default function useContentStore({ enabled, onSessionLost }) {
     return () => {
       cancelled = true;
     };
-  }, [enabled, showToast]);
+  }, [enabled, reloadAttempt, showToast]);
 
   const replaceDoc = useCallback((file, nextDoc) => {
+    localRevision.current[file] = (localRevision.current[file] || 0) + 1;
+    setJustSaved(false);
     setDocs((prev) => ({ ...prev, [file]: nextDoc }));
     setDirtyFiles((prev) => (prev.includes(file) ? prev : [...prev, file]));
   }, []);
 
   const save = useCallback(async () => {
-    if (isSaving || dirtyFiles.length === 0) return;
+    if (saving.current || dirtyFiles.length === 0) return;
+    saving.current = true;
+    const revisions = { ...localRevision.current };
+    const requests = dirtyFiles.map((filename) => ({
+      filename, payload: JSON.stringify({ filename, content: docs[filename] }),
+    }));
     setIsSaving(true);
 
     const saved = [];
     const failures = [];
 
-    for (const file of dirtyFiles) {
+    for (const {filename: file, payload} of requests) {
       try {
         const res = await adminFetch("/api/admin/config", {
           method: "POST",
-          body: JSON.stringify({ filename: file, content: docs[file] }),
+          headers: { "If-Match": version.current[file] },
+          body: payload,
         });
         if (isAuthFailure(res)) {
           onSessionLostRef.current?.();
+          saving.current = false;
           setIsSaving(false);
           return;
+        }
+        if (res.status === 412) {
+          throw new Error("Outra sessão publicou este arquivo. Baixe o rascunho com Backup JSON, recarregue a página e reaplique suas mudanças.");
         }
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
           throw new Error(extractErrorDetail(err) || `Erro HTTP ${res.status} ao salvar.`);
         }
+        const etag = res.headers.get("ETag");
+        if (!etag) throw new Error("Não foi possível confirmar a versão gravada. Recarregue a página após guardar o rascunho.");
+        version.current[file] = etag;
         saved.push(file);
       } catch (e) {
         console.error(`falha ao salvar ${file}`, e);
@@ -111,17 +142,24 @@ export default function useContentStore({ enabled, onSessionLost }) {
       }
     }
 
-    setDirtyFiles((prev) => prev.filter((file) => !saved.includes(file)));
+    const matchesSent = (file) => saved.includes(file) && revisions[file] === localRevision.current[file];
+    setDirtyFiles((prev) => prev.filter((file) => !matchesSent(file)));
+    saving.current = false;
     setIsSaving(false);
 
     if (failures.length) {
       showToast("error", failures.join(" | "));
       return;
     }
+    if (Object.keys(localRevision.current).some((file) => localRevision.current[file] !== revisions[file])) {
+      showToast("success", "Versão enviada gravada. Há mudanças mais recentes pendentes.");
+      return;
+    }
     showToast("success", "Alterações gravadas com sucesso.");
     setJustSaved(true);
-    setTimeout(() => setJustSaved(false), SAVED_FLASH_MS);
-  }, [docs, dirtyFiles, isSaving, showToast]);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setJustSaved(false), SAVED_FLASH_MS);
+  }, [docs, dirtyFiles, showToast]);
 
   const exportFile = useCallback(
     (file) => {
@@ -138,7 +176,7 @@ export default function useContentStore({ enabled, onSessionLost }) {
 
   // Ctrl/Cmd + S grava; sair da página com pendências pede confirmação
   const saveRef = useRef(save);
-  saveRef.current = save;
+  useEffect(() => { saveRef.current = save; }, [save]);
   const isDirty = dirtyFiles.length > 0;
 
   useEffect(() => {
@@ -169,6 +207,8 @@ export default function useContentStore({ enabled, onSessionLost }) {
     isDirty,
     isSaving,
     justSaved,
+    loadError,
+    retryLoad: () => setReloadAttempt((attempt) => attempt + 1),
     toast,
     dismissToast: () => setToast(null),
     replaceDoc,

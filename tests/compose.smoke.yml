@@ -1,0 +1,36 @@
+# Private fixture with no tunnel, host data mounts or public ports.
+services:
+  backend:
+    build: ../backend
+    environment:
+      ENV: development
+      JWT_SECRET: ${SMOKE_SECRET:?configure a temporary secret}
+      ADMIN_USER: teste@example.invalid
+      ADMIN_PASSWORD: ${SMOKE_PASSWORD:?configure a temporary password}
+      ALLOWED_ORIGINS: ${SMOKE_ORIGIN:-http://127.0.0.1}
+      ACTIVE_INTERPRETER: json_only
+      UVICORN_WORKERS: "2"
+    read_only: true
+    tmpfs:
+      - /app/data:mode=0700,uid=1000,gid=1000
+      - /tmp
+    cap_drop: [ALL]
+    networks: [fixture]
+  frontend:
+    build: ../frontend
+    ports:
+      - "127.0.0.1:${SMOKE_PORT:-0}:80"
+    networks: [fixture, loopback]
+    read_only: true
+    tmpfs:
+      - /etc/nginx/conf.d
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    depends_on:
+      backend:
+        condition: service_healthy
+networks:
+  fixture:
+    internal: true
+  loopback: {}

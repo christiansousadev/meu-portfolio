@@ -9,6 +9,11 @@ import {
   trackSpotlight,
 } from "../utils/motion";
 
+const PROGRAM_URLS = new Set([
+  "https://www.axelos.com/certifications/itil-service-management",
+  "https://www.peoplecert.org/browse-certifications/it-governance-and-service-management/ITIL-1/itil-4-foundation-2565",
+]);
+const PROGRAM_LABEL = { pt: "Ver programa", en: "View program" };
 const VERIFY_LABEL = { pt: "Verificar credencial", en: "Verify credential" };
 
 export default function Certifications({ data, lang = "pt" }) {
@@ -110,7 +115,7 @@ export default function Certifications({ data, lang = "pt" }) {
                   rel="noopener noreferrer"
                   className="cert-link"
                 >
-                  <span>{VERIFY_LABEL[lang] || VERIFY_LABEL.pt}</span>
+                  <span>{PROGRAM_URLS.has(cert.credential_url.replace(/\/$/, "")) ? PROGRAM_LABEL[lang] : VERIFY_LABEL[lang]}</span>
                   <ArrowUpRight size={14} aria-hidden="true" />
                 </a>
               </div>

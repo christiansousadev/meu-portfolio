@@ -1,5 +1,6 @@
+import useDialogFocus from "../hooks/useDialogFocus";
 // frontend/src/components/ContactModal.jsx
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Mail, Check, Copy, ArrowUpRight, MapPin } from "lucide-react";
@@ -144,26 +145,12 @@ function GithubIcon({ size = 20, className = "" }) {
   );
 }
 
-export default function ContactModal({ isOpen, onClose, lang = "pt", contact }) {
+export default function ContactModal({ isOpen, onClose, lang = "pt", contact, triggerRef }) {
   const [copied, setCopied] = useState(false);
   const copy = COPY[lang] || COPY.pt;
   const contacts = resolveContacts(contact, lang);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "";
-    };
-  }, [isOpen, onClose]);
+  const modalRef = useDialogFocus(isOpen, onClose, triggerRef);
 
   const handleCopyEmail = async () => {
     try {
@@ -208,6 +195,8 @@ export default function ContactModal({ isOpen, onClose, lang = "pt", contact }) 
           <div className="contact-modal-wrapper" onClick={onClose}>
             <motion.div
               className="contact-modal-card"
+              ref={modalRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="contact-modal-title"
@@ -243,7 +232,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt", contact }) 
               {/* Channels Grid */}
               <div className="contact-modal-grid">
                 {/* WhatsApp */}
-                <a
+                {contacts.whatsappUrl && <a
                   href={contacts.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -261,7 +250,7 @@ export default function ContactModal({ isOpen, onClose, lang = "pt", contact }) 
                       {contacts.phone || copy.channels.whatsapp.detail}
                     </span>
                   </div>
-                </a>
+                </a>}
 
                 {/* Telegram */}
                 <a

@@ -1,0 +1,10 @@
+{
+  "plugins": ["react"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/jsx-key": "error"
+  },
+  "env": { "browser": true, "es2022": true }
+}

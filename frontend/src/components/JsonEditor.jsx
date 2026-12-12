@@ -4,18 +4,16 @@
 // AdminDashboard (useContentStore). Aqui ficam apenas os formulários.
 
 import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { Trash2, Plus, X, ChevronDown, Upload, FileText, ArrowUpRight } from "lucide-react";
-import { EASE_OUT } from "../utils/motion";
-import { CONTENT_FILE, RAG_FILE } from "../hooks/useContentStore";
+import { motion } from "framer-motion";
+import { Plus, FileText, ArrowUpRight } from "lucide-react";
+import UploadInput from "./UploadInput";
+import RagEditorFields from "./RagEditorFields";
+import { AccordionItem, ChipInput, EmptyHint, Field, TrashButton } from "./EditorFields";
 import {
   DEFAULT_CONTACT,
   buildWhatsappUrl,
   normalizePhoneDigits,
 } from "../utils/contact";
-
-const PROMPT_SOFT_LIMIT = 600;
-const MAX_ROW_TAGS = 4;
 
 const LANG_NAMES = { pt: "Português", en: "English" };
 const BADGE_PRESETS = [
@@ -24,50 +22,6 @@ const BADGE_PRESETS = [
   { label: "Python & FastAPI", url: "/images/badges/python-fastapi.svg" },
   { label: "Scrum Agile", url: "/images/badges/scrum-agile.svg" },
 ];
-
-const uploadAdminFile = async (file, category, oldUrl = null) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const res = await fetch("/api/admin/upload-file", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            filename: file.name,
-            content_base64: reader.result,
-            category: category,
-            old_url: oldUrl || "",
-          }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ detail: "Falha no upload" }));
-          throw new Error(err.detail || "Falha no upload");
-        }
-        const json = await res.json();
-        resolve(json.url);
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error("Erro ao ler arquivo local"));
-    reader.readAsDataURL(file);
-  });
-};
-
-const deleteAdminFile = async (url) => {
-  if (!url || !url.startsWith("/api/uploads/")) return;
-  try {
-    await fetch("/api/admin/delete-file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-  } catch (err) {
-    console.warn("Falha ao remover arquivo do servidor:", err);
-  }
-};
-
 
 const SECTION_META = {
   hero: {
@@ -98,70 +52,46 @@ const SECTION_META = {
   rag: {
     title: "Base factual da IA",
     description:
-      "Contexto que o assistente do chat consulta para responder. Vale para os dois idiomas.",
+      "Contexto complementar da IA. Edite os dados públicos de projetos, contatos e experiências nas respectivas seções da vitrine.",
   },
-};
-
-const preview = (text, max = 76) => {
-  if (!text) return "";
-  const trimmed = text.trim();
-  return trimmed.length > max ? `${trimmed.slice(0, max).trim()}…` : trimmed;
 };
 
 export default function JsonEditor({ section, lang = "pt", data, setData }) {
   const [expandedItem, setExpandedItem] = useState(null);
-  const activeFile = section === "rag" ? RAG_FILE : CONTENT_FILE;
 
   const addItem = (sectionKey, subArray = "items") => {
     const newData = { ...data };
     let createdItem = null;
 
-    if (activeFile === "portfolio.json") {
-      if (!newData[lang]) newData[lang] = {};
-      if (!newData[lang][sectionKey]) newData[lang][sectionKey] = {};
-      if (!newData[lang][sectionKey][subArray]) newData[lang][sectionKey][subArray] = [];
+    if (!newData[lang]) newData[lang] = {};
+    if (!newData[lang][sectionKey]) newData[lang][sectionKey] = {};
+    if (!newData[lang][sectionKey][subArray]) newData[lang][sectionKey][subArray] = [];
 
-      if (sectionKey === "exp") {
-        createdItem = { role: "", company: "", time: "", desc: "" };
-        newData[lang].exp.items.unshift(createdItem);
-      } else if (sectionKey === "proj") {
-        createdItem = {
-          name: "",
-          desc: "",
-          link: "",
-          category: lang === "en" ? "Governance & Data" : "Governança & Dados",
-          tags: [],
-          architecture: "",
-        };
-        newData[lang].proj.items.unshift(createdItem);
-      } else if (sectionKey === "cert") {
-        createdItem = {
-          name: "",
-          issuer: "",
-          year: "",
-          credential_url: "",
-          description: "",
-          badge_url: "",
-        };
-        newData[lang].cert.items.unshift(createdItem);
-      } else if (sectionKey === "skills") {
-        newData[lang].skills[subArray].push("");
-      }
-    } else if (activeFile === "portfolio_data.json") {
-      if (!newData[sectionKey]) newData[sectionKey] = [];
-
-      if (sectionKey === "experiencias_profissionais") {
-        createdItem = { empresa: "", resumo_tecnico: "" };
-        newData[sectionKey].unshift(createdItem);
-      } else if (sectionKey === "projetos_destaque") {
-        createdItem = { nome: "", descricao: "", github: "" };
-        newData[sectionKey].unshift(createdItem);
-      } else if (
-        sectionKey === "habilidades_tecnicas" ||
-        sectionKey === "governanca_e_processos"
-      ) {
-        newData[sectionKey].push("");
-      }
+    if (sectionKey === "exp") {
+      createdItem = { role: "", company: "", time: "", desc: "" };
+      newData[lang].exp.items.unshift(createdItem);
+    } else if (sectionKey === "proj") {
+      createdItem = {
+        name: "",
+        desc: "",
+        link: "",
+        category: lang === "en" ? "Governance & Data" : "Governança & Dados",
+        tags: [],
+        architecture: "",
+      };
+      newData[lang].proj.items.unshift(createdItem);
+    } else if (sectionKey === "cert") {
+      createdItem = {
+        name: "",
+        issuer: "",
+        year: "",
+        credential_url: "",
+        description: "",
+        badge_url: "",
+      };
+      newData[lang].cert.items.unshift(createdItem);
+    } else if (sectionKey === "skills") {
+      newData[lang].skills[subArray].push("");
     }
 
     setData(newData);
@@ -171,14 +101,8 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
   const removeItem = (sectionKey, index, subArray = "items") => {
     const newData = { ...data };
 
-    if (activeFile === "portfolio.json" && newData[lang]?.[sectionKey]?.[subArray]) {
-      const removed = newData[lang][sectionKey][subArray][index];
-      if (sectionKey === "cert" && removed?.badge_url?.startsWith("/api/uploads/")) {
-        deleteAdminFile(removed.badge_url);
-      }
+    if (newData[lang]?.[sectionKey]?.[subArray]) {
       newData[lang][sectionKey][subArray].splice(index, 1);
-    } else if (activeFile === "portfolio_data.json" && newData[sectionKey]) {
-      newData[sectionKey].splice(index, 1);
     }
 
     setData(newData);
@@ -292,32 +216,15 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                     setData(d);
                   }}
                 />
-                <label className="btn-upload-file" title="Fazer upload de um arquivo PDF">
-                  <Upload size={14} aria-hidden="true" />
-                  <span>Anexar PDF</span>
-                  <input
-                    type="file"
-                    accept=".pdf"
-                    style={{ display: "none" }}
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      try {
-                        const oldUrl = data?.[lang]?.hero?.resumeUrl;
-                        const url = await uploadAdminFile(file, "resume", oldUrl);
-                        const d = { ...data };
-                        d[lang].hero.resumeUrl = url;
-                        setData(d);
-                      } catch (err) {
-                        alert(`Erro ao anexar currículo: ${err.message}`);
-                      }
-                    }}
-                  />
-                </label>
+                <UploadInput category="resume" label="Enviar currículo PDF" onUploaded={(url) => {
+                          const next = { ...data };
+                          next[lang].hero.resumeUrl = url;
+                          setData(next);
+                        }} />
               </div>
-              <div className="resume-upload-row">
+              {data?.[lang]?.hero?.resumeUrl && <div className="resume-upload-row">
                 <a
-                  href={data?.[lang]?.hero?.resumeUrl || (lang === "en" ? "/cv-christian-sousa-en.pdf" : "/curriculo-christian-sousa.pdf")}
+                  href={data?.[lang]?.hero?.resumeUrl || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="resume-test-link"
@@ -326,7 +233,7 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                   <span>Visualizar / testar PDF atual</span>
                   <ArrowUpRight size={12} aria-hidden="true" />
                 </a>
-              </div>
+              </div>}
             </Field>
             <Field label="Descrição de posicionamento" full>
               <textarea
@@ -385,7 +292,7 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
           <div className="editor-tag-list">
             {data?.[lang]?.skills?.items?.map((item, idx) => (
               <div key={`item-${idx}`} className="editor-tag-row">
-                <input
+                <input aria-label={"Entrega " + (idx + 1)}
                   className="form-input"
                   value={item}
                   onChange={(e) => {
@@ -672,28 +579,11 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                           setData(d);
                         }}
                       />
-                      <label className="btn-upload-file" title="Anexar selo personalizado (SVG/PNG)">
-                        <Upload size={14} aria-hidden="true" />
-                        <span>Upload de Selo</span>
-                        <input
-                          type="file"
-                          accept=".svg,.png,.webp,.jpg,.jpeg"
-                          style={{ display: "none" }}
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            try {
-                              const oldUrl = item.badge_url;
-                              const url = await uploadAdminFile(file, "badge", oldUrl);
-                              const d = { ...data };
-                              d[lang].cert.items[idx].badge_url = url;
-                              setData(d);
-                            } catch (err) {
-                              alert(`Erro ao enviar selo: ${err.message}`);
-                            }
-                          }}
-                        />
-                      </label>
+                      <UploadInput category="badge" label="Enviar selo" onUploaded={(url) => {
+                          const next = { ...data };
+                          next[lang].cert.items[idx].badge_url = url;
+                          setData(next);
+                        }} />
                       {item.badge_url && (
                         <div className="badge-preview-slot" title="Preview do Selo Atual">
                           <img
@@ -715,9 +605,6 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                           type="button"
                           className={`badge-preset-btn ${item.badge_url === preset.url ? "is-active" : ""}`}
                           onClick={() => {
-                            if (item.badge_url && item.badge_url.startsWith("/api/uploads/")) {
-                              deleteAdminFile(item.badge_url);
-                            }
                             const d = { ...data };
                             d[lang].cert.items[idx].badge_url = preset.url;
                             setData(d);
@@ -733,9 +620,6 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                           className="badge-preset-btn"
                           style={{ color: "#F2706A" }}
                           onClick={() => {
-                            if (item.badge_url && item.badge_url.startsWith("/api/uploads/")) {
-                              deleteAdminFile(item.badge_url);
-                            }
                             const d = { ...data };
                             d[lang].cert.items[idx].badge_url = "";
                             setData(d);
@@ -780,7 +664,7 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
                 onChange={(e) => updateContactField("phone", e.target.value)}
               />
               <div className="resume-upload-row">
-                {normalizePhoneDigits(contactData.phone) ? (
+                {buildWhatsappUrl(contactData.phone) ? (
                   <a
                     href={buildWhatsappUrl(
                       contactData.phone,
@@ -865,504 +749,9 @@ export default function JsonEditor({ section, lang = "pt", data, setData }) {
         </div>
       )}
 
-      {/* --- RAG: CONTEXTO DA IA --- */}
-      {section === "rag" && (
-        <div className="editor-section">
-          <div className="editor-rag-columns">
-            <div className="editor-rag-col">
-              <div className="editor-static-card">
-                <h4 className="editor-section-title">Dados pessoais</h4>
-                <Field label="Nome">
-                  <input
-                    className="form-input"
-                    value={data?.dados_pessoais?.nome || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.dados_pessoais.nome = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="Localização">
-                  <input
-                    className="form-input"
-                    value={data?.dados_pessoais?.localizacao || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.dados_pessoais.localizacao = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="Perfil técnico">
-                  <textarea
-                    className="form-input field-textarea"
-                    value={data?.dados_pessoais?.perfil || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.dados_pessoais.perfil = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-              </div>
-
-              <div className="editor-static-card">
-                <h4 className="editor-section-title">Contatos</h4>
-                <Field label="E-mail">
-                  <input
-                    className="form-input"
-                    value={data?.contatos?.email || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.email = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="Telefone / WhatsApp">
-                  <input
-                    className="form-input"
-                    type="tel"
-                    placeholder="+55 85 99999-9999"
-                    value={data?.contatos?.telefone || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.telefone = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="Telegram">
-                  <input
-                    className="form-input"
-                    placeholder="@christiansousadev"
-                    value={data?.contatos?.telegram || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.telegram = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="LinkedIn">
-                  <input
-                    className="form-input"
-                    value={data?.contatos?.linkedin || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.linkedin = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="GitHub">
-                  <input
-                    className="form-input"
-                    value={data?.contatos?.github || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.github = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <Field label="Site principal">
-                  <input
-                    className="form-input"
-                    value={data?.contatos?.portfolio_web || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.contatos.portfolio_web = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-              </div>
-            </div>
-
-            <div className="editor-rag-col">
-              <div className="editor-static-card">
-                <h4 className="editor-section-title">Diretrizes do assistente (System Prompt)</h4>
-                <Field label="Instruções de comportamento">
-                  <textarea
-                    className="form-input field-textarea field-textarea--tall"
-                    value={data?.instrucoes_ia || ""}
-                    onChange={(e) => {
-                      const d = { ...data };
-                      d.instrucoes_ia = e.target.value;
-                      setData(d);
-                    }}
-                  />
-                </Field>
-                <div className="prompt-meta">
-                  <span>
-                    Escreva em terceira pessoa (&ldquo;O Christian atua em...&rdquo;) e evite repetir listas já presentes abaixo.
-                  </span>
-                  <span className="prompt-meta-count">
-                    {(data?.instrucoes_ia || "").length} / {PROMPT_SOFT_LIMIT}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="editor-grid-2">
-            <div className="editor-section">
-              <div className="editor-section-head">
-                <h4 className="editor-section-title">Habilidades técnicas (RAG)</h4>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => addItem("habilidades_tecnicas")}
-                >
-                  <Plus size={14} />
-                  <span>Adicionar</span>
-                </button>
-              </div>
-              <div className="editor-tag-list">
-                {data?.habilidades_tecnicas?.map((item, idx) => (
-                  <div key={`hab-${idx}`} className="editor-tag-row">
-                    <input
-                      className="form-input"
-                      value={item}
-                      onChange={(e) => {
-                        const d = { ...data };
-                        d.habilidades_tecnicas[idx] = e.target.value;
-                        setData(d);
-                      }}
-                    />
-                    <TrashButton
-                      onClick={() => removeItem("habilidades_tecnicas", idx)}
-                      label="Remover habilidade"
-                    />
-                  </div>
-                ))}
-                {!data?.habilidades_tecnicas?.length && (
-                  <EmptyHint text="Nenhuma habilidade cadastrada." />
-                )}
-              </div>
-            </div>
-
-            <div className="editor-section">
-              <div className="editor-section-head">
-                <h4 className="editor-section-title">Governança e processos (RAG)</h4>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => addItem("governanca_e_processos")}
-                >
-                  <Plus size={14} />
-                  <span>Adicionar</span>
-                </button>
-              </div>
-              <div className="editor-tag-list">
-                {data?.governanca_e_processos?.map((item, idx) => (
-                  <div key={`gov-${idx}`} className="editor-tag-row">
-                    <input
-                      className="form-input"
-                      value={item}
-                      onChange={(e) => {
-                        const d = { ...data };
-                        d.governanca_e_processos[idx] = e.target.value;
-                        setData(d);
-                      }}
-                    />
-                    <TrashButton
-                      onClick={() => removeItem("governanca_e_processos", idx)}
-                      label="Remover item"
-                    />
-                  </div>
-                ))}
-                {!data?.governanca_e_processos?.length && (
-                  <EmptyHint text="Nenhum item cadastrado." />
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="editor-section">
-            <div className="editor-section-head">
-              <h4 className="editor-section-title">Experiências profissionais (Resumo IA)</h4>
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => addItem("experiencias_profissionais")}
-              >
-                <Plus size={14} />
-                <span>Adicionar resumo</span>
-              </button>
-            </div>
-            <div className="accordion-list">
-              {data?.experiencias_profissionais?.map((item, idx) => (
-                <AccordionItem
-                  key={idx}
-                  title={item.empresa}
-                  placeholderTitle="Nova experiência"
-                  subtitle={preview(item.resumo_tecnico) || "Sem resumo técnico"}
-                  isOpen={expandedItem === item}
-                  onToggle={() => toggleExpanded(item)}
-                  onDelete={() => removeItem("experiencias_profissionais", idx)}
-                  deleteLabel="Remover experiência"
-                >
-                  <div className="editor-item-grid editor-item-grid--2">
-                    <Field label="Empresa">
-                      <input
-                        className="form-input"
-                        value={item.empresa || ""}
-                        onChange={(e) => {
-                          const d = { ...data };
-                          d.experiencias_profissionais[idx].empresa =
-                            e.target.value;
-                          setData(d);
-                        }}
-                      />
-                    </Field>
-                    <Field label="Resumo técnico" full>
-                      <textarea
-                        className="form-input field-textarea"
-                        value={item.resumo_tecnico || ""}
-                        onChange={(e) => {
-                          const d = { ...data };
-                          d.experiencias_profissionais[idx].resumo_tecnico =
-                            e.target.value;
-                          setData(d);
-                        }}
-                      />
-                    </Field>
-                  </div>
-                </AccordionItem>
-              ))}
-              {!data?.experiencias_profissionais?.length && (
-                <EmptyHint text="Nenhum resumo cadastrado." />
-              )}
-            </div>
-          </div>
-
-          <div className="editor-section">
-            <div className="editor-section-head">
-              <h4 className="editor-section-title">Projetos de destaque (Resumo IA)</h4>
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => addItem("projetos_destaque")}
-              >
-                <Plus size={14} />
-                <span>Adicionar projeto</span>
-              </button>
-            </div>
-            <div className="accordion-list">
-              {data?.projetos_destaque?.map((item, idx) => (
-                <AccordionItem
-                  key={idx}
-                  title={item.nome}
-                  placeholderTitle="Novo projeto"
-                  subtitle={preview(item.descricao) || "Sem descrição"}
-                  isOpen={expandedItem === item}
-                  onToggle={() => toggleExpanded(item)}
-                  onDelete={() => removeItem("projetos_destaque", idx)}
-                  deleteLabel="Remover projeto"
-                >
-                  <div className="editor-item-grid">
-                    <Field label="Nome">
-                      <input
-                        className="form-input"
-                        value={item.nome || ""}
-                        onChange={(e) => {
-                          const d = { ...data };
-                          d.projetos_destaque[idx].nome = e.target.value;
-                          setData(d);
-                        }}
-                      />
-                    </Field>
-                    <Field label="URL do GitHub">
-                      <input
-                        className="form-input"
-                        value={item.github || ""}
-                        onChange={(e) => {
-                          const d = { ...data };
-                          d.projetos_destaque[idx].github = e.target.value;
-                          setData(d);
-                        }}
-                      />
-                    </Field>
-                    <Field label="Descrição técnica" full>
-                      <textarea
-                        className="form-input field-textarea"
-                        value={item.descricao || ""}
-                        onChange={(e) => {
-                          const d = { ...data };
-                          d.projetos_destaque[idx].descricao = e.target.value;
-                          setData(d);
-                        }}
-                      />
-                    </Field>
-                  </div>
-                </AccordionItem>
-              ))}
-              {!data?.projetos_destaque?.length && (
-                <EmptyHint text="Nenhum projeto cadastrado." />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {section === "rag" && <RagEditorFields data={data} onChange={setData} />}
     </div>
   );
-}
-
-function AccordionItem({
-  title,
-  placeholderTitle,
-  subtitle,
-  badge,
-  tags,
-  isOpen,
-  onToggle,
-  onDelete,
-  deleteLabel,
-  children,
-}) {
-  return (
-    <div className={`accordion-item ${isOpen ? "is-open" : ""}`}>
-      <div className="accordion-row">
-        <button
-          type="button"
-          className="accordion-toggle"
-          onClick={onToggle}
-          aria-expanded={isOpen}
-        >
-          <span className="accordion-heading">
-            <span
-              className={`accordion-title ${
-                !title ? "accordion-title--placeholder" : ""
-              }`}
-            >
-              {title || placeholderTitle}
-            </span>
-            {subtitle && <span className="accordion-subtitle">{subtitle}</span>}
-          </span>
-          {tags?.length > 0 && (
-            <span className="accordion-tags" aria-hidden="true">
-              {tags.slice(0, MAX_ROW_TAGS).map((tag, idx) => (
-                <span key={`${tag}-${idx}`} className="accordion-tag">
-                  {tag}
-                </span>
-              ))}
-              {tags.length > MAX_ROW_TAGS && (
-                <span className="accordion-tag accordion-tag--more">
-                  +{tags.length - MAX_ROW_TAGS}
-                </span>
-              )}
-            </span>
-          )}
-          {badge && <span className="badge-neutral">{badge}</span>}
-        </button>
-        <span className="accordion-actions">
-          <TrashButton onClick={onDelete} label={deleteLabel} />
-          <button
-            type="button"
-            className="btn-icon accordion-chevron"
-            onClick={onToggle}
-            aria-label={isOpen ? "Recolher" : "Expandir"}
-            aria-expanded={isOpen}
-          >
-            <ChevronDown size={16} />
-          </button>
-        </span>
-      </div>
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.32, ease: EASE_OUT }}
-            className="accordion-body-wrap"
-          >
-            <div className="accordion-body">{children}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function ChipInput({ tags, onAdd, onRemove, onRename }) {
-  const [draft, setDraft] = useState("");
-
-  const commit = () => {
-    const value = draft.trim();
-    if (!value) return;
-    onAdd(value);
-    setDraft("");
-  };
-
-  return (
-    <div className="editor-chip-list">
-      {tags.map((tag, idx) => (
-        <span key={`tag-${idx}`} className="editor-chip">
-          <input
-            className="editor-chip-input"
-            value={tag}
-            aria-label={`Editar tag ${idx + 1}`}
-            onChange={(e) => onRename(idx, e.target.value)}
-            style={{ width: `${Math.max(tag.length * 7.8, 28)}px` }}
-          />
-          <button
-            type="button"
-            className="editor-chip-remove"
-            onClick={() => onRemove(idx)}
-            aria-label={`Remover tag ${tag || idx + 1}`}
-          >
-            <X size={12} />
-          </button>
-        </span>
-      ))}
-      <input
-        className="editor-chip-add-input"
-        placeholder="Digitar tag + Enter…"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          }
-        }}
-      />
-    </div>
-  );
-}
-
-function Field({ label, full = false, children }) {
-  return (
-    <div className={`field-group ${full ? "field-group--full" : ""}`}>
-      <span className="field-label">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function TrashButton({ onClick, label, size = 15 }) {
-  return (
-    <button
-      type="button"
-      className="btn-icon btn-icon--danger-hover"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      aria-label={label}
-      title={label}
-    >
-      <Trash2 size={size} />
-    </button>
-  );
-}
-
-function EmptyHint({ text }) {
-  return <p className="editor-empty-hint">{text}</p>;
 }
 
 function EditorHeader({ section, lang }) {

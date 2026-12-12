@@ -87,9 +87,6 @@ export default function Experience({ data, lang = "pt" }) {
   const hasMore = extraItems.length > 0;
 
   const toggleHistory = () => {
-    if (showAll) {
-      document.getElementById("experience")?.scrollIntoView({ behavior: "smooth" });
-    }
     setShowAll((prev) => !prev);
   };
 
@@ -111,6 +108,7 @@ export default function Experience({ data, lang = "pt" }) {
       </motion.div>
 
       <motion.div
+        id="experience-timeline"
         ref={timelineRef}
         className="exp-timeline"
         initial="hidden"
@@ -176,6 +174,7 @@ export default function Experience({ data, lang = "pt" }) {
             className="btn-secondary btn-sm"
             onClick={toggleHistory}
             aria-expanded={showAll}
+            aria-controls="experience-timeline"
             whileTap={{ scale: 0.97 }}
           >
             <span>

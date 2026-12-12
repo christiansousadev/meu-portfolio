@@ -8,9 +8,10 @@ maliciosos ou inflacao maliciosa do JSON.
 """
 
 from enum import Enum
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, EmailStr, Field, HttpUrl
 
 
 class AllowedConfigFile(str, Enum):
@@ -22,6 +23,22 @@ class AllowedConfigFile(str, Enum):
 ShortStr = Annotated[str, Field(min_length=1, max_length=200)]
 MediumStr = Annotated[str, Field(min_length=1, max_length=1_000)]
 LongStr = Annotated[str, Field(min_length=1, max_length=4_000)]
+
+
+def _public_link(value: str) -> str:
+    if not value:
+        return ""
+    if "\\" in value or any(ord(char) < 32 for char in value) or value.startswith("//"):
+        raise ValueError("Link inválido.")
+    if value.startswith("/"):
+        return value
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Informe um endereço HTTP(S) ou um caminho local.")
+    return value
+
+
+PublicLink = Annotated[str, Field(max_length=500), AfterValidator(_public_link)]
 
 
 class StrictModel(BaseModel):
@@ -113,7 +130,7 @@ class HeroSection(StrictModel):
     subtitle: LongStr
     contactBtn: ShortStr
     resumeBtn: ShortStr
-    resumeUrl: Annotated[str, Field(default="", max_length=500)] = ""
+    resumeUrl: PublicLink = ""
 
 
 class SkillsSection(StrictModel):
@@ -140,7 +157,7 @@ class ProjItem(StrictModel):
     desc: LongStr
     link: HttpUrl
     category: Annotated[str, Field(default="Fullstack", max_length=100)] = "Fullstack"
-    tags: Annotated[list[ShortStr], Field(default_factory=list, max_length=30)] = []
+    tags: list[ShortStr] = Field(default_factory=list, max_length=30)
     architecture: Annotated[str, Field(default="", max_length=4_000)] = ""
 
 
@@ -153,9 +170,9 @@ class CertItem(StrictModel):
     name: ShortStr
     issuer: ShortStr
     year: Annotated[str, Field(default="", max_length=50)] = ""
-    credential_url: Annotated[str, Field(default="", max_length=500)] = ""
+    credential_url: PublicLink = ""
     description: Annotated[str, Field(default="", max_length=1000)] = ""
-    badge_url: Annotated[str, Field(default="", max_length=500)] = ""
+    badge_url: PublicLink = ""
 
 
 class CertSection(StrictModel):
@@ -177,7 +194,7 @@ class LocaleContent(StrictModel):
     skills: SkillsSection
     exp: ExpSection
     proj: ProjSection
-    cert: Annotated[CertSection, Field(default_factory=lambda: CertSection(title="Certificações", items=[]))] = CertSection(title="Certificações", items=[])
+    cert: CertSection = Field(default_factory=lambda: CertSection(title="Certificações"))
     chat: ChatSection
 
 
@@ -199,14 +216,8 @@ class ContactSection(StrictModel):
     ] = "Hi Christian, I saw your portfolio and would like to connect!"
     telegram: Annotated[str, Field(default="christiansousadev", max_length=100)] = "christiansousadev"
     email: Annotated[str, Field(default="christiansousadev@gmail.com", max_length=200)] = "christiansousadev@gmail.com"
-    linkedin: Annotated[
-        str,
-        Field(default="https://www.linkedin.com/in/christiansousasilva/", max_length=300),
-    ] = "https://www.linkedin.com/in/christiansousasilva/"
-    github: Annotated[
-        str,
-        Field(default="https://github.com/christiansousadev", max_length=300),
-    ] = "https://github.com/christiansousadev"
+    linkedin: PublicLink = "https://www.linkedin.com/in/christiansousasilva/"
+    github: PublicLink = "https://github.com/christiansousadev"
 
 
 class Portfolio(StrictModel):
@@ -216,7 +227,7 @@ class Portfolio(StrictModel):
     Aceita pelo menos 'pt' e 'en'.
     """
     pt: LocaleContent
-    en: LocaleContent
+    en: LocaleContent | None = None
     contact: ContactSection = Field(default_factory=ContactSection)
 
 
@@ -237,7 +248,7 @@ def validate_payload(filename: AllowedConfigFile, content: dict) -> dict:
     Levanta pydantic.ValidationError em caso de falha.
     """
     schema = SCHEMA_BY_FILE[filename]
-    return schema.model_validate(content).model_dump(mode="json")
+    return schema.model_validate(content).model_dump(mode="json", exclude_none=True)
 
 
 # ----------------------------------------------------------------------
@@ -257,6 +268,7 @@ class LoginRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: Annotated[str, Field(min_length=1, max_length=2_000)]
+    lang: Literal["pt", "en"] = "pt"
 
 
 class InterpreterRequest(BaseModel):
@@ -266,12 +278,12 @@ class InterpreterRequest(BaseModel):
 class AnalyticsEvent(BaseModel):
     event: Annotated[str, Field(min_length=1, max_length=64)]
     path: Annotated[str, Field(min_length=1, max_length=2_000)]
-    browser: Annotated[str, Field(min_length=1, max_length=512)]
+    browser: Annotated[str, Field(max_length=512)] = ""
 
 
 class UploadFileRequest(BaseModel):
     filename: Annotated[str, Field(min_length=3, max_length=150)]
-    content_base64: str
+    content_base64: str = Field(min_length=1, max_length=20 * 1024 * 1024 + 128)
     category: Annotated[str, Field(pattern=r"^(resume|badge|image)$")]
     old_url: Optional[str] = None
 

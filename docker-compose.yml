@@ -1,98 +1,89 @@
-# ============================================================
-# docker-compose.yml - producao em vps
-#
-# fluxo de deploy:
-#   git pull && docker compose up -d --build
-#
-# topologia:
-#   - backend  (fastapi/uvicorn) : porta interna 8000 (nao exposta ao host)
-#   - frontend (nginx + spa)     : porta interna 80, exposta como 8081 no host
-#
-# persistencia:
-#   ./backend/data e bind-mountado em /app/data dentro do backend.
-#   o host e a fonte de verdade: git pull atualiza os jsons sem
-#   criar arquivos zumbis e mutacoes via admin gravam direto no repo.
-# ============================================================
-
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 services:
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
       args:
         APP_UID: "${PUID:-1000}"
         APP_GID: "${PGID:-1000}"
-    image: portfolio-backend:latest
-    container_name: portfolio-backend
-    user: "${PUID:-1000}:${PGID:-1000}"
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
-      # Override pontual (precedencia maior que o .env)
-      UVICORN_WORKERS: "2"
+      ENV: production
+      JWT_SECRET: "${JWT_SECRET:?Defina JWT_SECRET}"
+      JWT_EXPIRATION_MINUTES: "${JWT_EXPIRATION_MINUTES:-60}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?Defina ALLOWED_ORIGINS}"
+      TRUSTED_PROXIES: "${PORTFOLIO_API_PREFIX:-10.247.43}.2/32"
+      ADMIN_USER: "${ADMIN_USER:?Defina ADMIN_USER}"
+      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH:?Defina ADMIN_PASSWORD_HASH}"
+      TURNSTILE_SITE_KEY: "${TURNSTILE_SITE_KEY:?Defina TURNSTILE_SITE_KEY}"
+      TURNSTILE_SECRET_KEY: "${TURNSTILE_SECRET_KEY:?Defina TURNSTILE_SECRET_KEY}"
+      ACTIVE_INTERPRETER: "${ACTIVE_INTERPRETER:-json_only}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-}"
+      OLLAMA_URL: "${OLLAMA_URL:-}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-llama3}"
+      UVICORN_WORKERS: "${UVICORN_WORKERS:-2}"
     volumes:
-      # bind mount com ./backend/data: o host e a fonte de verdade.
-      # git pull no servidor espelha o estado local sem criar arquivos zumbis;
-      # mutacoes feitas pela admin gravam direto no repo (commitaveis).
-      - ./backend/data:/app/data
+      - ${PORTFOLIO_HOST_DATA_DIR:-./backend/data}:/app/data
     networks:
-      - portfolio-net
-    # Sem ports: o backend so e acessivel pela rede interna (defesa em camadas)
-    # O frontend faz proxy via Nginx ou voce expoe externamente via reverse proxy do host
-    security_opt:
-      - no-new-privileges:true
-    read_only: false   # data/ precisa ser gravavel
+      api:
+        ipv4_address: "${PORTFOLIO_API_PREFIX:-10.247.43}.3"
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     tmpfs:
       - /tmp:size=64m,mode=1777
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+    logging: *logging
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    image: portfolio-frontend:latest
-    container_name: portfolio-frontend
+    build: ./frontend
     restart: unless-stopped
+    environment:
+      PORTFOLIO_TUNNEL_IP: "${PORTFOLIO_EDGE_PREFIX:-10.247.42}.2"
     ports:
-      # Porta externa no host (configuravel no .env via FRONTEND_PORT, padrao 8085 para evitar conflitos)
-      # Nota: o Cloudflare Tunnel acessa diretamente http://frontend:80 na rede interna do Docker
-      - "${FRONTEND_PORT:-8085}:80"
-    networks:
-      - portfolio-net
+      - "127.0.0.1:${FRONTEND_PORT:-8085}:80"
     depends_on:
-      - backend
-    security_opt:
-      - no-new-privileges:true
+      backend:
+        condition: service_healthy
+    networks:
+      api:
+        ipv4_address: "${PORTFOLIO_API_PREFIX:-10.247.43}.2"
+      edge:
+        ipv4_address: "${PORTFOLIO_EDGE_PREFIX:-10.247.42}.3"
+    security_opt: [no-new-privileges:true]
     read_only: true
     tmpfs:
-      - /var/cache/nginx:size=32m
+      - /etc/nginx/conf.d:size=1m
+      - /var/cache/nginx:size=128m
       - /var/run:size=4m
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+      - /tmp:size=16m
+    logging: *logging
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: portfolio-cloudflared
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
-    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:?Defina CLOUDFLARE_TUNNEL_TOKEN}"
     networks:
-      - portfolio-net
+      edge:
+        ipv4_address: "${PORTFOLIO_EDGE_PREFIX:-10.247.42}.2"
     depends_on:
-      - frontend
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "5"
+      frontend:
+        condition: service_healthy
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    logging: *logging
 
 networks:
-  portfolio-net:
-    driver: bridge
+  api:
+    ipam:
+      config: [{subnet: "${PORTFOLIO_API_PREFIX:-10.247.43}.0/28"}]
+  edge:
+    ipam:
+      config: [{subnet: "${PORTFOLIO_EDGE_PREFIX:-10.247.42}.0/28"}]
