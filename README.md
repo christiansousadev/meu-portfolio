@@ -74,6 +74,18 @@ curl -fsS http://127.0.0.1:8085/api/health/ready
 
 Atualizações posteriores podem ser instaladas com `git pull --ff-only` seguido de `docker compose up -d --build`. Após alterar o `.env`, recrie os serviços que consomem as variáveis. Por exemplo, para trocar as credenciais de administração e do túnel, use `docker compose up -d --force-recreate backend cloudflared`. A porta local e o endereço de confiança do túnel também exigem recriar o frontend quando mudam. Confirme o acesso HTTPS e a saúde da API. [Comportamento de restart no Docker Compose](https://docs.docker.com/reference/cli/docker/compose/restart/)
 
+### Trocar a senha administrativa na VPS
+
+Na pasta do projeto, use Python 3 e a imagem local do backend que já foi construída. O exemplo usa o nome de imagem do projeto `meu-portfolio`. A ferramenta pede a senha no terminal e grava o hash no `.env`. O contêiner usado para calcular o hash roda sem rede. O usuário administrativo continua sendo o valor de `ADMIN_USER`.
+
+```bash
+unset ADMIN_PASSWORD_HASH
+python3 ops/senha_admin.py meu-portfolio-backend:latest &&
+docker compose --env-file .env up -d --no-build --wait --wait-timeout 180
+```
+
+As sessões administrativas abertas continuam válidas até o logout ou a expiração. Para conferir a nova senha, entre pelo domínio HTTPS em uma janela privativa.
+
 ## Backup e restauração
 
 Use [ops/backup.py](ops/backup.py) com Python 3.12 no host, pelo usuário que tem acesso ao volume. O utilitário copia documentos, uploads, estado do motor e métricas. A cópia do banco usa a API de backup do SQLite. As cotas efêmeras e as sessões ficam fora do material a restaurar. O manifesto SHA-256 permite conferir os arquivos. Mantenha o `.env` e as credenciais de borda no seu mecanismo de segredos.
